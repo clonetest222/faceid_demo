@@ -1,0 +1,59 @@
+# Giữ dự án Supabase (gói miễn phí) không bị tạm dừng: gói miễn phí tự "pause" sau khoảng 7 ngày không có truy cập,
+# khi đó tên miền <ref>.supabase.co biến mất và web báo "không kết nối được máy chủ".
+# Mỗi ngày gọi một truy vấn đọc + một hàm RPC + kiểm tra Auth. Địa chỉ và publishable key lấy từ js/config.js
+# (khoá công khai, vốn đã nằm trong trang web) nên KHÔNG cần secret nào.
+# Thất bại (dự án đã bị pause / xoá) → job đỏ, GitHub gửi mail cho chủ repo: vào Supabase Dashboard → Restore project.
+# Lưu ý: GitHub tự tắt workflow theo lịch nếu repo công khai không có commit nào trong 60 ngày – khi đó bấm Enable lại ở tab Actions.
+name: Supabase keepalive
+
+on:
+  schedule:
+    - cron: "23 1 * * *"   # 08:23 giờ Việt Nam mỗi ngày (cron tính theo UTC)
+  workflow_dispatch:        # cho phép bấm "Run workflow" ở tab Actions
+  push:
+    paths: [".github/workflows/keepalive.yml"]   # sửa file này thì chạy thử luôn
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-keepalive
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: js/config.js
+          sparse-checkout-cone-mode: false
+
+      - name: Gọi Supabase (REST + RPC + Auth)
+        run: |
+          set -u
+          URL=$(grep -oE 'supabaseUrl: *"[^"]+"' js/config.js | cut -d'"' -f2)
+          KEY=$(grep -oE 'supabaseKey: *"[^"]+"' js/config.js | cut -d'"' -f2)
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then echo "::error::Không đọc được supabaseUrl / supabaseKey trong js/config.js"; exit 1; fi
+          echo "Dự án: $URL"
+          fail=0
+          call() {  # tên, phương thức, đường dẫn, dữ liệu
+            local name="$1" method="$2" path="$3" data="${4:-}" code
+            code=$(curl -sS -o /tmp/out.txt -w "%{http_code}" --retry 3 --retry-delay 10 --retry-all-errors --max-time 30 \
+              -X "$method" "$URL$path" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+              ${data:+-d "$data"} || echo "000")
+            if [ "$code" = "200" ]; then echo "OK   $name → $(head -c 120 /tmp/out.txt)"; echo "| $name | ✅ 200 |" >> "$GITHUB_STEP_SUMMARY"
+            else echo "::error::$name trả về HTTP $code – $(head -c 200 /tmp/out.txt 2>/dev/null)"; echo "| $name | ❌ $code |" >> "$GITHUB_STEP_SUMMARY"; fail=1; fi
+          }
+          { echo "### Supabase keepalive · $(TZ=Asia/Ho_Chi_Minh date '+%d/%m/%Y %H:%M') (giờ VN)"; echo "| Kiểm tra | Kết quả |"; echo "|---|---|"; } >> "$GITHUB_STEP_SUMMARY"
+          call "Đọc bảng cinemas (PostgREST → PostgreSQL)" GET "/rest/v1/cinemas?select=id&limit=1"
+          call "Đếm suất sắp chiếu" GET "/rest/v1/shows?select=id&status=eq.on&start_at=gt.$(date -u +%Y-%m-%dT%H:%M:%SZ)&limit=1"
+          call "Hàm RPC otp_mode" POST "/rest/v1/rpc/otp_mode" "{}"
+          call "Auth health" GET "/auth/v1/health"
+          if [ "$fail" = "1" ]; then
+            echo "::error::Supabase không trả lời đủ. Nếu tên miền không phân giải được thì dự án đã bị pause: Supabase Dashboard → dự án → Restore project."
+            echo "" >> "$GITHUB_STEP_SUMMARY"; echo "**Có lỗi** – nếu dự án bị pause: Supabase Dashboard → Restore project." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "Tất cả kiểm tra đạt – dự án được tính là đang hoạt động."

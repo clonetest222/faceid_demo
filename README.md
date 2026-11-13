@@ -128,6 +128,9 @@ Mô hình **Tỉnh/Thành → Rạp (mã 3 số) → Phòng → Suất**, 7 rạ
 - Trên máy: `python -m http.server 8000` rồi mở `http://localhost:8000` (camera chỉ chạy trên HTTPS hoặc localhost).
 - Ghép nối điện thoại: `?pair=MÃ`.
 
+## Giữ Supabase không bị tạm dừng (GitHub Actions)
+Gói miễn phí của Supabase tự tạm dừng dự án sau khoảng 7 ngày không có truy cập (tên miền `<ref>.supabase.co` biến mất, web báo không kết nối được). Workflow `.github/workflows/keepalive.yml` chạy **mỗi ngày 08:23 giờ Việt Nam** (và khi bấm *Run workflow* ở tab Actions): đọc địa chỉ + publishable key từ `js/config.js` (không cần secret), gọi một truy vấn đọc, một hàm RPC và kiểm tra Auth. Job đỏ nghĩa là dự án đã bị pause: Supabase Dashboard → **Restore project**. GitHub tự tắt lịch nếu repo không có commit trong 60 ngày – khi đó vào tab Actions bấm Enable lại.
+
 ## Kiểm thử
 - **Trang Kiểm thử** (tài khoản quản lý): 27 ca cho FaceID, Haar, QR, kiểm tuổi tại cửa, NFC, VNeID + passkey, tự đánh dấu Đạt/Không đạt.
 - SQL (PGlite): `node tools/sqltest.mjs` (cần `npm i --prefix tools/.pg @electric-sql/pglite`) – 215 ca: đăng ký/đăng nhập email·SĐT·FaceID·VNeID, liên kết VNeID, voucher, điểm, hoàn vé, vé theo hồ sơ, một QR cho cả đơn, chuỗi rạp (nhân viên sai rạp, quản lý rạp/chuỗi, doanh thu theo rạp), quản trị (kỹ thuật khoá ghế, phân phối phim, đổi/huỷ suất hoàn tiền, xoá phòng/cơ sở).
