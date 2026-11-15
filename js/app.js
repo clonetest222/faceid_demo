@@ -22,12 +22,13 @@ window.addEventListener("hashchange", () => { document.body.removeAttribute("dat
 let rerenderPending = false;
 function scheduleRender() {
   if (rerenderPending) return; rerenderPending = true;
-  requestAnimationFrame(() => {
+  let ran = false; const run = () => { if (ran) return; ran = true;
     const a = document.activeElement;
     if (a && a.closest && a.closest("#app") && /INPUT|TEXTAREA/.test(a.tagName)) { a.addEventListener("blur", () => { rerenderPending = false; scheduleRender(); }, { once: true }); return; }
     if ($("#app [data-select] [role=listbox]:not([hidden])")) { setTimeout(() => { rerenderPending = false; scheduleRender(); }, 400); return; }
     rerenderPending = false; render();
-  });
+  };
+  requestAnimationFrame(run); setTimeout(run, 160);   // rAF bị hoãn khi tab ẩn / cửa sổ bị che → hẹn giờ dự phòng
 }
 function render() {
   if (PHONE_MODE) return;
@@ -36,12 +37,13 @@ function render() {
   if (!user) {
     if (r !== "dangnhap" && r !== "dangky" && (!r || PUBLIC.has(r))) {
       r = r || "home"; if (CUR_ROUTE !== r) stopMedia(r); CUR_ROUTE = r;
-      try { app.innerHTML = ROUTES[r].view(); } catch (e) { console.error(e); app.innerHTML = `<div class="p-6">${banner("bad", "Lỗi hiển thị", esc(e.message), `<button class="${B.outline}" data-act="reset-local">Đặt lại dữ liệu trên máy</button>`)}</div>`; }
+      RENDER_MEMO = { free: new Map(), cap: new Map(), dk: new Map(), stats: new Map() };
+      try { app.innerHTML = ROUTES[r].view(); } catch (e) { console.error(e); app.innerHTML = `<div class="p-6">${banner("bad", "Lỗi hiển thị", esc(e.message), `<button class="${B.outline}" data-act="reset-local">Đặt lại dữ liệu trên máy</button>`)}</div>`; } finally { RENDER_MEMO = null; }
       document.title = r === "home" ? "CineVin – Đặt vé xem phim online, lịch chiếu 7 rạp" : r === "tracuu" ? "Tra cứu vé – CineVin" : r === "ghe" ? "Chọn ghế – CineVin" : r === "thanhtoan" ? "Thanh toán – CineVin" : r === "chitiet" ? `${(S.films.find(f => f.id === S.view.detailFilm) || {}).title || "Phim"} – Lịch chiếu & đặt vé | CineVin` : "Lịch chiếu – CineVin";
       if (r === "home") { heroAuto(); maybePromo(); }
-      stripFocus(); seatZoomFit(false); seat3dSync(); return;
+      stripFocus(); seatZoomFit(false); seat3dSync(); if (typeof moAfterRender === "function") moAfterRender(r); return;
     }
-    CUR_ROUTE = r === "dangky" ? "dangky" : "dangnhap"; stopMedia(); app.innerHTML = vLogin(CUR_ROUTE === "dangky"); document.title = "Đăng nhập – CineVin"; return;
+    CUR_ROUTE = r === "dangky" ? "dangky" : "dangnhap"; stopMedia(); app.innerHTML = vLogin(CUR_ROUTE === "dangky"); document.title = "Đăng nhập – CineVin"; if (typeof moAfterRender === "function") moAfterRender(CUR_ROUTE); return;
   }
   if (!r || r === "dangnhap" || r === "dangky" || !ROUTES[r]) { history.replaceState(null, "", "#/" + HOME[user.role]); r = HOME[user.role]; }
   bindProfile();
@@ -49,12 +51,14 @@ function render() {
   CUR_ROUTE = r;
   // giữ nguyên khung camera đang chạy (soát vé, Haar) qua các lần vẽ lại
   const keep = {}; $$("#app [data-keep]").forEach(el => keep[el.id] = el);
+  RENDER_MEMO = { free: new Map(), cap: new Map(), dk: new Map(), stats: new Map() };
   try { app.innerHTML = ROUTES[r].roles.includes(user.role) ? ROUTES[r].view() : v403(); }
   catch (e) { console.error(e); app.innerHTML = `<div class="p-6">${banner("bad", "Lỗi hiển thị", esc(e.message), `<button class="${B.outline}" data-act="reset-local">Đặt lại dữ liệu trên máy</button>`)}</div>`; }
   // gỡ khỏi trang thì trình duyệt tự dừng video → gắn lại khung cũ rồi phát tiếp, camera không bị đen
+  RENDER_MEMO = null;
   for (const id in keep) { const n = $("#" + id); if (n && n.dataset.keep !== undefined) { n.replaceWith(keep[id]); keep[id].querySelectorAll("video").forEach(v => v.play().catch(() => {})); } }
-  if (r === "home") { heroAuto(); maybePromo(); }
-  stripFocus(); seatZoomFit(false); seat3dSync();
+  if (r === "home") { heroAuto(); maybePromo(); } else if (r === "quay" && $("[data-cf]")) heroAuto();
+  stripFocus(); seatZoomFit(false); seat3dSync(); if (typeof bdBind === "function") bdBind(); if (typeof dndBind === "function") dndBind(); if (typeof moAfterRender === "function") moAfterRender(r);
   document.title = ({ home: "CineVin – Đặt vé xem phim online", chitiet: "Chi tiết phim", lich: "Lịch chiếu", ghe: "Chọn ghế", thanhtoan: "Thanh toán", ve: "Vé của tôi", doan: "Vé đoàn", taikhoan: "Tài khoản", tongquan: "Tổng quan", suat: "Suất chiếu", soat: "Soát vé", quay: "Bán tại quầy", kiemthu: "Kiểm thử", quyen: "Tài khoản & quyền" }[r] || "CineVin") + " – CineVin";
   if (r === "soat") gateCamStart();
 }
@@ -545,10 +549,11 @@ const A = {
   "home-tab"(el) { const go = () => document.getElementById("sec-" + el.dataset.v)?.scrollIntoView({ behavior: "smooth", block: "start" }); if (routeName() !== "home") { location.hash = "#/home"; setTimeout(go, 150); } else go(); },
   "film-detail"(el) { S.view.detailFilm = el.dataset.v; save(); go("chitiet"); },
   "soon-all"() { soonSheet(); },
-  "film-book"(el) { S.view.lichMode = "phim"; S.view.lichFilm = el.dataset.v; const s0 = firstShowOf(el.dataset.v); if (s0) S.view.day = dayKey(s0.start); save(); go("lich"); },
+  "film-book"(el) { if (CUR_ROUTE === "lich" || typeof bookSheet !== "function") return A["film-lich"](el); bookSheet(el.dataset.v); },
+  "film-lich"(el) { S.view.lichMode = "phim"; S.view.lichFilm = el.dataset.v; const s0 = firstShowOf(el.dataset.v); if (s0) S.view.day = dayKey(s0.start); save(); go("lich"); },
   "cf-prev"() { cfGo("prev"); }, "cf-next"() { cfGo("next"); }, "cf-dot"(el) { cfGo(el.dataset.v); },
   // bấm bất kỳ poster nào trong dải xoay → đặt vé phim đó (phim sắp chiếu → trang chi tiết); kéo thì không tính là bấm
-  "cf-card"(el) { if ($("[data-cf-stage]")?.dataset.swiped) return; const f = cfFilms()[+el.dataset.v]; if (!f) return; if (isUpcoming(f)) { S.view.detailFilm = f.id; save(); go("chitiet"); } else A["film-book"]({ dataset: { v: f.id } }); },
+  "cf-card"(el) { if ($("[data-cf-stage]")?.dataset.swiped) return; const f = cfFilms()[+el.dataset.v]; if (!f) return; if (CF.src) return cfGo(+el.dataset.v); bookSheet(f.id); },   // ở quầy: bấm thẻ = xoay tới phim đó
   "quick-book"() { const sid = selVal("qb-show"); if (!sid) return toast("Chọn suất trước"); A["pick-show"]({ dataset: { show: sid } }); },
   "promo-copy"() { navigator.clipboard?.writeText("CHAONHOM05").catch(() => {}); toast("Đã sao chép mã CHAONHOM05 – nhập ở bước thanh toán"); },
   "promo-go"() { if (PROMO_SHEET) { PROMO_SHEET.close(); PROMO_SHEET = null; } go("lich"); },
@@ -702,7 +707,7 @@ const A = {
     { const rr = room(id); if (rr && rr.layout === undefined || (rr && !rr.layout && layout)) { if (rr) rr.layout = layout; if (layout) ROOMS_LOCAL_LAYOUT[id] = layout; else delete ROOMS_LOCAL_LAYOUT[id]; try { localStorage.setItem("cinevin-room-layout", JSON.stringify(ROOMS_LOCAL_LAYOUT)); } catch (e) {} if (Remote.v8 && layout) toast("Máy chủ chưa chạy migration 022 – mẫu phòng tạm lưu trên máy này", "bad"); } }
     log("admin", `${RD.isNew ? "Thêm" : "Sửa"} phòng ${id} (${p.kind}, ${rows}×${cols}, ${Object.keys(seatMap).length} ghế đặc biệt${p.active ? "" : ", tạm ngưng"})`);
     RD.isNew = false; RD.meta.id = id; RD.meta.name = p.name; RD.meta.kind = p.kind; RD.meta.active = p.active; RD.meta.note = p.note; RD.dirty = false; RD.orig = rdSig(); save(); render(); toast(`Đã lưu ${p.name} – khách thấy ngay ở sơ đồ và phòng 3D`); },
-  async "rd-del"() { const id = RD.meta.id; if (!confirm(`Xoá ${RD.meta.name} (${id})? Chỉ xoá được khi không còn vé của suất sắp chiếu.`)) return;
+  async "rd-del"() { const id = RD.meta.id;
     try { await adminCall("delete_room_s", { p_id: id }, () => { const i = ROOMS.findIndex(x => x.id === id); if (i >= 0) ROOMS.splice(i, 1); S.shows = S.shows.filter(s => s.roomId !== id); }); }
     catch (e) { return toast(e.message === "need_008" ? "Máy chủ chưa chạy migration 008" : Auth.message(e), "bad"); }
     log("admin", `Xoá phòng ${id}`); RD.on = false; save(); go("coso"); toast("Đã xoá phòng " + id); },
@@ -724,6 +729,10 @@ const A = {
   "bc-film"(el) { bcFilmSheet(el.dataset.id); },
   "bc-cinema"(el) { bcCinemaSheet(null, el.dataset.cinema); },
   "bc-day"(el) { S.view.bcDay = el.dataset.v; save(); render(); },
+  "bc-tab"(el) { S.view.bcTab = el.dataset.v; S.view.bcQ = ""; save(); render(); },
+  "bc-sort"(el) { S.view.bcSort = el.dataset.v; save(); render(); },
+  "bc-all"() { S.view.bcAll = !S.view.bcAll; render(); },
+  "bc-low"() { S.view.bcTab = "suat"; S.view.bcSort = "low"; S.view.bcQ = ""; save(); render(); const b = $("[data-bc-tabs]"); if (b) b.scrollIntoView({ block: "start", behavior: "smooth" }); },
   /* chuỗi rạp */
   "cinema-pick"() { const sheet = openSheet(cinemaSheetHtml(curCinema().city), { label: "Chọn rạp" }); CINEMA_SHEET = sheet;
     sheet.el.onclick = e => { const b = e.target.closest("[data-act]"); if (!b) return; if (b.dataset.act === "cinema-city") sheet.set(cinemaSheetHtml(b.dataset.v)); else if (b.dataset.act === "cinema-set") A["cinema-set"](b); else if (e.target.closest('[data-m="close"]')) sheet.close(); }; },
@@ -732,6 +741,21 @@ const A = {
   "lich-film"(el) { S.view.lichFilm = el.dataset.v; save(); render(); },
   "lich-city"(el) { S.view.lichCity = el.dataset.v; save(); render(); },
   "work-cinema-set"(el) { SEL["work-cinema"](null, el.dataset.v); },
+  // bảng kéo thả ở Tổng quan (js/views-board.js)
+  "bd-day"(el) { if (BD.planBusy) return; S.view.bdDay = el.dataset.v; if (S.view.ns) S.view.ns.day = el.dataset.v; BD.undo = null; BD.plan = null; save(); render(); },
+  "bd-film-new"() { if (isChainManager()) return filmSheet(null); S.view.bdFilter = "all"; S.view.bdMore = true; save(); render(); toast("Kho phim do quản lý chuỗi thêm – đây là tất cả phim: kéo phim chưa phát hành vào phòng để phát hành cho rạp bạn"); },
+  "bd-smart"() { bdSmart(false); },
+  "bd-cancel-all"() { bdCancelAllSheet(); },
+  "bd-plan-again"() { bdSmart(true); },
+  "bd-plan-cancel"() { if (BD.planBusy) return; BD.plan = null; render(); },
+  "bd-plan-drop"(el) { if (!BD.plan || BD.planBusy) return; BD.plan.items.splice(+el.dataset.k, 1); if (!BD.plan.items.length) BD.plan = null; render(); },
+  "bd-plan-apply"() { bdPlanApply(); },
+  "bd-pick"(el) { BD.pick = BD.pick === el.dataset.id ? null : el.dataset.id; render(); if (BD.pick) toast(`Đang cầm ${film(BD.pick).title} – bấm vào một phòng, đúng giờ muốn chiếu (hoặc kéo thả)`); },
+  "bd-undo"() { bdUndo(); },
+  "bd-filter"(el) { S.view.bdFilter = el.dataset.v; save(); render(); },
+  "bd-more"() { S.view.bdMore = !S.view.bdMore; render(); },
+  "bd-zoom"() { S.view.bdZoom = S.view.bdZoom === "wide" ? "fit" : "wide"; save(); render(); },
+  "bd-copy"() { bdCopyDay(); },
   "seat-blocked"(el) { toast(`Ghế ${el.dataset.seat} đang bảo trì – không chọn được, mời chọn ghế khác`, "bad"); },
   "cancel-draft"() { releaseDraft(); save(); go("lich"); },
   "seat-view"(el) { S.view.seatView = el.dataset.v; save(); render(); },
@@ -850,7 +874,8 @@ const A = {
     save(); render(); },
   "pos-pick"(el) { if (el.dataset.show === S.view.pos.showId) return; SEL["pos-show"]({ dataset: { select: "pos-show" } }, el.dataset.show); const m = $("[data-pos-current]"); if (m) m.scrollIntoView({ behavior: "smooth", block: "start" }); },
   "pos-change"() { SEL["pos-show"]({ dataset: { select: "pos-show" } }, null); },
-  "pos-day"(el) { S.view.posDay = el.dataset.v; save(); render(); },
+  "pos-day"(el) { S.view.posDay = el.dataset.v; S.view.posIdx = 0; save(); render(); },
+  "pos-mode"(el) { S.view.posMode = el.dataset.v; save(); if (typeof vinClose === "function" && VIN.open) vinClose(); render(); },
   "pos-ty"(el) { S.view.pos.types[el.dataset.seat] = el.dataset.v; delete S.view.pos.docs[el.dataset.seat]; save(); render(); },
   "pos-docclear"(el) { delete S.view.pos.docs[el.dataset.seat]; save(); render(); },
   "pos-clear"() { const p = S.view.pos; p.seats.slice().forEach(sid => { delete S.seats[p.showId]?.[sid]; call("release_seat", { p_show: p.showId, p_seat: sid, p_hold: "POS-" + Remote.DEVICE }); }); p.seats = []; p.types = {}; p.docs = {}; save(); render(); },
@@ -930,7 +955,37 @@ const A = {
   "gate-spot"(el) { const grp = S.groups.find(x => x.code === S.view.gate.result.code), s = grp.students.find(x => x.id === el.dataset.id); s.spot = el.dataset.ok === "1"; call("member_spot", { p_card: s.card, p_ok: s.spot }); log("spot", `Kiểm tra ngẫu nhiên ${s.name} (${grp.code}): ${s.spot ? "khớp" : "không khớp"}`, s.spot); save(); gateRefresh(); },
   "gate-finish"() { const grp = S.groups.find(x => x.code === S.view.gate.result.code), f = film(show(grp.showId).filmId); grp.enteredCount = RATINGS[f.rating] >= 13 ? grp.students.filter(s => s.entered).length : (grp.counted || 0); grp.status = "used"; call("group_update", { p_code: grp.code, p_counted: grp.enteredCount, p_face_ok: null, p_face_score: null, p_finish: true }); log("gate", `Vé đoàn ${grp.code}: ${grp.enteredCount}/${grp.students.length} vào`); gatePush(grp.code, "group", `Hoàn tất ${grp.enteredCount}/${grp.students.length}`); S.view.gate = {}; save(); gateRefresh(); toast("Đã hoàn tất soát vé đoàn"); },
   /* suất chiếu */
-  "suat-day"(el) { S.view.sday = el.dataset.v; if (S.view.ns) S.view.ns.day = el.dataset.v; save(); render(); },
+  "suat-day"(el) { S.view.sday = el.dataset.v; S.view.bdDay = el.dataset.v; if (S.view.ns) S.view.ns.day = el.dataset.v; save(); render(); },
+  "dnd-unpick"() { DND.pick = null; dndSync(); },
+  "dnd-demo"() { dndDemo(); },
+  "vin-close"() { vinClose(); },
+  "vin-again"() { vinPickFilm(false); },
+  "vin-no"() { vinDecline(); },
+  "vin-genre"(el) { vinPickFilm(false, el.dataset.v); },
+  "vin-self"() { vinSelf(); },
+  "vin-soon"() { vinSoon(); },
+  "coso-toggle"(el) { const o = S.view.cosoOpen || (S.view.cosoOpen = {}); o[el.dataset.id] = !o[el.dataset.id]; save(); render(); },
+  "vin-next"() { vinTourNext(); },
+  "vin-help"() { vinTip(MO.route); },
+  "vin-menu"() { vinMenu(); },
+  "vin-ask"() { vinAsk(($("#vin-q") || {}).value || ""); },
+  "vin-sum"() { vinSummary(); },
+  "vin-do"(el) { vinDo(el.dataset.v); },
+  "vin-fill"(el) { vinFill(el.dataset.v === "again"); },
+  "vin-fill-apply"() { vinClose(); bdPlanApply(); },
+  "vin-fill-cancel"() { vinClose(); if (!BD.planBusy) { BD.plan = null; render(); } },
+  "vin-go"(el) { vinClose(); go(el.dataset.v); },
+  "vin-plan"(el) { vinClose(); BD.pick = el.dataset.id; if (CUR_ROUTE !== "suat") go("suat"); else render(); toast(`Đang cầm ${film(el.dataset.id).title} – bấm vào phòng đúng giờ muốn chiếu, hoặc kéo phim từ khay`); },
+  "vin-staff"(el) { vinClose(); HR.tab = "nv"; HR.q = el.dataset.v; if (CUR_ROUTE !== "nhansu") go("nhansu"); else render(); },
+  "vin-skip"() { vinTourEnd(false); },
+  "vin-toggle"() { if (VIN.open || VIN.running) { if (!VIN.running) vinClose(); return; } if (BOOK.sheet) return void vinTourStart("book"); if (VIN_ROUTES[MO.route] === 2 && Auth.user && Auth.user.role === "quanly") return vinMenu(); MO.route === "home" ? vinPickFilm(false) : vinTip(MO.route); },
+  // hộp đặt vé riêng của một phim (bấm phim ở trang chủ / chi tiết): rạp → ngày → giờ
+  "bk-cinema"(el) { S.view.bk.cinema = el.dataset.v; S.view.bk.day = null; bookRefresh(); },
+  "bk-day"(el) { S.view.bk.day = el.dataset.v; bookRefresh(); },
+  "bk-time"(el) { const sid = el.dataset.show; BOOK.picked = true; if (BOOK.sheet) BOOK.sheet.close(); A["pick-show"]({ dataset: { show: sid } }); },
+  "bk-full"(el) { BOOK.picked = true; if (BOOK.sheet) BOOK.sheet.close(); A["film-lich"](el); },
+  "bk-detail"(el) { BOOK.picked = true; if (BOOK.sheet) BOOK.sheet.close(); A["film-detail"](el); },
+  "bk-remind"(el) { BOOK.picked = true; if (BOOK.sheet) BOOK.sheet.close(); A.remind(el); },
   "focus-ns"() { const x = $("#ns-time"); if (x) { x.scrollIntoView({ behavior: "smooth", block: "center" }); x.focus(); } },
   "ns-time-pick"(el) { S.view.ns.time = el.dataset.v; save(); render(); },
   async "add-show"() {
@@ -1067,7 +1122,7 @@ function cinemaSheet(c) {
       catch (e) { return toast(e.message === "need_008" ? "Máy chủ chưa chạy migration 008" : Auth.message(e), "bad"); }
       log("admin", `${isNew ? "Thêm" : "Sửa"} cơ sở ${p.id} ${p.name}`); sh.close(); save(); render(); toast(`Đã lưu cơ sở ${p.id} · ${p.name}`); },
     async del(b, sh) {
-      if (!confirm(`Xoá cơ sở ${c.id} ${c.name}? Chỉ xoá được khi chưa bán vé; nếu không hãy tạm ngưng.`)) return;
+
       try { await adminCall("delete_cinema_s", { p_id: c.id }, () => { const i = CINEMAS.findIndex(x => x.id === c.id); if (i >= 0) CINEMAS.splice(i, 1); for (let k = ROOMS.length - 1; k >= 0; k--) if (ROOMS[k].cinemaId === c.id) ROOMS.splice(k, 1); S.shows = S.shows.filter(s => cinemaOf(s).id !== c.id); }); }
       catch (e) { return toast(e.message === "need_008" ? "Máy chủ chưa chạy migration 008" : Auth.message(e), "bad"); }
       if (curCinema().id === c.id) setCurCinema(CINEMAS[0].id); if (workCinema().id === c.id) setWorkCinema(CINEMAS[0].id);
@@ -1126,7 +1181,7 @@ function roomSheet(cid, r) {
       catch (e) { return toast(e.message === "need_008" ? "Máy chủ chưa chạy migration 008/009" : Auth.message(e), "bad"); }
       log("admin", `${isNew ? "Thêm" : "Sửa"} phòng ${id} (${p.kind}, ${rows}×${cols}, ${Object.keys(seatMap).length} ghế đặc biệt${p.active ? "" : ", tạm ngưng"})`); sh.close(); save(); render(); toast(`Đã lưu ${p.name}`); },
     async del(b, sh) {
-      if (!confirm(`Xoá ${r.name} (${r.id})? Chỉ xoá được khi không còn vé của suất sắp chiếu.`)) return;
+
       try { await adminCall("delete_room_s", { p_id: r.id }, () => { const i = ROOMS.findIndex(x => x.id === r.id); if (i >= 0) ROOMS.splice(i, 1); S.shows = S.shows.filter(s => s.roomId !== r.id); }); }
       catch (e) { return toast(e.message === "need_008" ? "Máy chủ chưa chạy migration 008" : Auth.message(e), "bad"); }
       log("admin", `Xoá phòng ${r.id}`); sh.close(); save(); render(); toast("Đã xoá phòng " + r.id); },
@@ -1241,7 +1296,7 @@ function shiftSheet(s) {
         const p = { id: s.id || null, cinema_id: wc.id, username: u, start_at: a.toISOString(), end_at: z.toISOString(), kind: kindOf(a.getHours()), duty: v("sh2-duty"), note: v("sh2-note") };
         try { await Remote.rpc("shift_save_s", { p_token: Auth.token, p }); n++; } catch (e) { err = hrNeed(e) ? "Máy chủ chưa chạy migration 016" : Auth.message(e); if (reps === 1) return toast(err, "bad"); } }
       hrInvalidate(); sh.close(); render(); toast(`Đã lưu ${n} ca${err ? ` · bỏ qua ca trùng: ${err}` : ""}`, err ? "bad" : ""); },
-    async del(b, sh) { if (!confirm("Xoá ca này?")) return; try { await Remote.rpc("shift_delete_s", { p_token: Auth.token, p_id: s.id }); } catch (e) { return toast(Auth.message(e), "bad"); } hrInvalidate(); sh.close(); render(); toast("Đã xoá ca"); },
+    async del(b, sh) { try { await Remote.rpc("shift_delete_s", { p_token: Auth.token, p_id: s.id }); } catch (e) { return toast(Auth.message(e), "bad"); } hrInvalidate(); sh.close(); render(); toast("Đã xoá ca"); },
   }, { label: "Ca làm việc", wide: true });
 }
 /** Nhân viên tự chọn ca: ngày + ca mẫu (sáng / chiều / tối) hoặc giờ tuỳ chỉnh + vị trí → chờ quản lý duyệt */
@@ -1312,7 +1367,7 @@ function seatTypeSheet(t, after) {
       else local();
       log("admin", `${isNew ? "Thêm" : "Sửa"} loại ghế ${p.name} (${p.persons} người, ${fixed ? `giá cứng A ${vnd(p.fixed_a)} / B ${vnd(p.fixed_b)}` : `phụ thu A ${vnd(p.surcharge_a)} / B ${vnd(p.surcharge_b)}`}${p.sellable ? "" : ", không bán"})`); sh.close(); done(); toast(`Đã lưu loại ghế ${p.name}`); },
     async del(b, sh) {
-      if (!confirm(`Xoá loại ghế ${t.name}? Ghế đang mang loại này sẽ thành ghế thường.`)) return;
+
       if (Remote.v11 && Auth.token) { try { await Remote.rpc("delete_seat_type_s", { p_token: Auth.token, p_id: t.id }); await Remote.reloadCatalog(); } catch (e) { return toast(Auth.message(e), "bad"); } }
       else if (ON()) return toast("Máy chủ chưa chạy migration 011", "bad");
       else { delete SEAT_TYPES[t.id]; ROOMS.forEach(r => { if (r.seatMap) for (const k in r.seatMap) if (r.seatMap[k] === t.id) delete r.seatMap[k]; }); }
@@ -1330,7 +1385,7 @@ function filmSheet(f) {
     async del(b, sh) {
       const up = S.shows.filter(s => s.filmId === f.id && s.status !== "cancelled" && endOf(s) > new Date()).length;
       if (up) return toast(`Phim còn ${up} suất sắp chiếu – huỷ suất hoặc chọn Ngừng chiếu thay vì xoá`, "bad");
-      if (!confirm(`Xoá hẳn phim "${f.title}" khỏi kho? Phân phối cho các rạp và suất cũ (không vé) của phim cũng bị xoá.`)) return;
+
       try { await adminCall("delete_film_s", { p_id: f.id }, () => { const i = FILMS.findIndex(x => x.id === f.id); if (i >= 0) FILMS.splice(i, 1); S.films = FILMS; [...DIST].filter(k => k.endsWith("|" + f.id)).forEach(k => DIST.delete(k)); S.shows = S.shows.filter(s => s.filmId !== f.id); }); }
       catch (e) { return toast(/film_in_use/.test(e.message || "") ? "Phim còn suất sắp chiếu hoặc đã có vé – không xoá được, hãy Ngừng chiếu" : e.message === "need_008" ? "Máy chủ chưa chạy migration 008/022" : Auth.message(e), "bad"); }
       log("admin", `Xoá phim ${f.title} (${f.id})`); sh.close(); save(); render(); toast(`Đã xoá phim ${f.title}`); },
@@ -1340,7 +1395,8 @@ function filmSheet(f) {
       const cs = CINEMAS.filter(c => c.active !== false && $("#fm-c-" + c.id)?.checked).map(c => c.id);
       try { await adminCall("save_film_s", { p, p_cinemas: cs }, () => { const i = FILMS.findIndex(x => x.id === p.id); const obj = { ...p, img: p.img || null }; i >= 0 ? Object.assign(FILMS[i], obj) : FILMS.push(obj); S.films = FILMS; CINEMAS.forEach(c => cs.includes(c.id) ? DIST.delete(c.id + "|" + p.id) : DIST.add(c.id + "|" + p.id)); }); }
       catch (e) { return toast(e.message === "need_008" ? "Máy chủ chưa chạy migration 008" : Auth.message(e), "bad"); }
-      log("admin", `${isNew ? "Thêm" : "Sửa"} phim ${p.title} (${p.rating}) · ${cs.length} rạp`); sh.close(); save(); render(); toast(`Đã lưu phim ${p.title}`); },
+      log("admin", `${isNew ? "Thêm" : "Sửa"} phim ${p.title} (${p.rating}) · ${cs.length} rạp`); const onBoard = isNew && typeof BD !== "undefined" && !!$("[data-bd-board]") && cs.includes(workCinema().id); if (onBoard) BD.pick = p.id;
+      sh.close(); save(); render(); toast(onBoard ? `Đã thêm phim ${p.title} – đang cầm sẵn: bấm vào một phòng, đúng giờ muốn chiếu` : `Đã lưu phim ${p.title}`); },
   }, { label: "Phim", wide: true });
 }
 /** Tra cứu một ghế: dữ liệu thật từ máy chủ (010: vé, người mua, người xem, đơn, khoá ghế, vé đoàn, lịch sử hoàn); chưa có 010 → dữ liệu đã tải */
@@ -1423,7 +1479,7 @@ function showSheet(s) {
       log("admin", `Đổi suất ${s.id}: ${f.title} → ${room(rid_).name} ${ddmm(s0)} ${hhmm(s0)}`); sh.close(); save(); render(); toast("Đã cập nhật suất chiếu"); },
     async cancel(b, sh) {
       const reason = v("sh-reason") || "Không ghi lý do";
-      if (!confirm(`Huỷ suất ${f.title} ${hhmm(s.start)} ${ddmm(s.start)}?${tks.length ? ` ${tks.length} vé sẽ được hoàn vào thẻ quà tặng của khách.` : ""}`)) return;
+      if (tks.length && !confirm(`Suất ${f.title} ${hhmm(s.start)} ${ddmm(s.start)} đã bán ${tks.length} vé. Huỷ suất thì ${tks.length} vé này được hoàn vào thẻ quà tặng của khách. Tiếp tục?`)) return;   // chưa bán vé thì huỷ luôn, không hỏi
       let n = tks.length;
       if (ON() && Remote.v8) { try { n = await Remote.rpc("cancel_show_s", { p_token: Auth.token, p_id: s.id, p_reason: reason }); } catch (e) { return toast(Auth.message(e), "bad"); } }
       else if (ON()) return toast("Máy chủ chưa chạy migration 008", "bad");
@@ -1523,12 +1579,12 @@ document.addEventListener("submit", async e => {
   TRACUU.err = ""; bindProfile(); S.view.tk = r.ticket; save(); location.hash = "#/ve"; render(); toast(`Đã mở vé đơn ${r.order} – phiên xem vé 2 giờ`);
 });
 const SEARCH_BOXES = { "hr-q": v => HR.q = v, "coso-q": v => S.view.cosoQ = v, "phim-q": v => S.view.phimQ = v, "user-q": v => S.view.userQ = v,
-  "lich-q": v => S.view.lichQ = v, "ve-q": v => S.view.veQ = v, "doan-q": v => S.view.doanQ = v, "suat-q": v => S.view.suatQ = v, "quay-q": v => S.view.quayQ = v, "soat-q": v => S.view.soatQ = v, "tq-q": v => S.view.tqQ = v, "log-q": v => S.view.logQ = v };
+  "bc-q": v => S.view.bcQ = v, "lich-q": v => S.view.lichQ = v, "ve-q": v => S.view.veQ = v, "doan-q": v => S.view.doanQ = v, "suat-q": v => S.view.suatQ = v, "quay-q": v => S.view.quayQ = v, "soat-q": v => S.view.soatQ = v, "tq-q": v => S.view.tqQ = v, "bd-q": v => S.view.bdQ = v, "log-q": v => S.view.logQ = v };
 document.addEventListener("input", e => {
   if (/^rd-(id|name|kind|note|active)$/.test(e.target.id) && RD.on) { const k = e.target.id.slice(3); RD.meta[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value; RD.dirty = true; return; }
   if (/^rd-l-/.test(e.target.id) && RD.on) { if (RD._lastEdit !== e.target.id) { rdSnap(); RD._lastEdit = e.target.id; } rdCustomSet(e.target.id.slice(5), e.target.value); clearTimeout(RD._ct); RD._ct = setTimeout(() => { const g = $("[data-rd-wrap]"); if (g) g.innerHTML = rdGridHtml(); rdRefresh(); }, e.target.type === "color" ? 150 : 350); return; }
   if (SEARCH_BOXES[e.target.id]) { const id = e.target.id, pos = e.target.selectionStart; SEARCH_BOXES[id](e.target.value); render(); const n = $("#" + id); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (err) {} } return; }
-  if (e.target.id === "ns-day" && S.view.ns) { const d = new Date(e.target.value + "T00:00:00"); if (isNaN(d)) return; S.view.ns.day = dayKey(d); S.view.sday = S.view.ns.day; save(); render(); const x = $("#ns-time"); if (x && !x.value) x.focus(); return; }
+  if (e.target.id === "ns-day" && S.view.ns) { const d = new Date(e.target.value + "T00:00:00"); if (isNaN(d)) return; S.view.ns.day = dayKey(d); S.view.sday = S.view.ns.day; S.view.bdDay = S.view.ns.day; save(); render(); const x = $("#ns-time"); if (x && !x.value) x.focus(); return; }
   if (e.target.id === "ns-time") { let v = e.target.value.replace(/[^\d:]/g, ""); if (/^\d{3,4}$/.test(v)) v = v.slice(0, v.length - 2) + ":" + v.slice(-2); S.view.ns.time = v;
     if (/^\d{1,2}:\d{2}$/.test(v) || v === "") { render(); const x = $("#ns-time"); if (x) { x.focus(); x.setSelectionRange(v.length, v.length); } } }
 });

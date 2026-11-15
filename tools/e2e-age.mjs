@@ -34,7 +34,7 @@ const png = async (T, expr, name) => { const d = await T.ev(`qrPng(${expr})`); c
   for (let i = 0; i < 40; i++) { try { await fetch(`http://localhost:${PORT}/json/version`); break; } catch (e) { await sleep(250); } }
   const t0 = await (await fetch(`http://localhost:${PORT}/json/new?about:blank`, { method: "PUT" })).json();
   const T = new Tab(t0.webSocketDebuggerUrl); await T.open();
-  await T.send("Page.navigate", { url: BASE }); await sleep(2500); await T.ev("localStorage.clear(); location.reload()"); await sleep(3500); await T.ev(H);
+  await T.send("Page.addScriptToEvaluateOnNewDocument", { source: "try{sessionStorage.setItem('cinevin-vin-off','1')}catch(e){}" }); await T.send("Page.navigate", { url: BASE }); await sleep(2500); await T.ev("localStorage.clear(); location.reload()"); await sleep(3500); await T.ev(H);
   try {
     await T.waitFor(`Remote.v4`, 15000);
     // 1. khách chưa xác thực mua 2 vé phim T16

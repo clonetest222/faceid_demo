@@ -12,7 +12,7 @@ const comingSoon = () => S.films.filter(f => f.active !== false && isUpcoming(f)
 const firstShowOf = fid => S.shows.filter(s => s.filmId === fid && s.status !== "cancelled" && new Date(s.start) > new Date()).sort((a, b) => new Date(a.start) - new Date(b.start))[0];
 
 /* ---------- các mảnh ---------- */
-const POSTER_CARD = (f, { upcoming = false, cls = "" } = {}) => `<article class="group grid content-start gap-2.5 ${cls}">
+const POSTER_CARD = (f, { upcoming = false, cls = "" } = {}) => `<article class="mo-lift group grid content-start gap-2.5 ${cls}">
   <button type="button" data-act="${upcoming ? "film-detail" : "film-book"}" data-v="${f.id}" class="relative block aspect-[2/3] w-full cursor-pointer overflow-hidden rounded-2xl bg-secondary text-left" aria-label="${upcoming ? "Chi tiết" : "Đặt vé"} ${esc(f.title)}">
     ${f.img ? `<img src="${f.img}" alt="Poster ${esc(f.title)}" loading="lazy" class="size-full object-cover transition-transform duration-500 group-hover:scale-105">` : `<span class="grid size-full place-items-center text-muted">${ic("film", "size-8")}</span>`}
     <span class="absolute left-2 top-2">${rate(f.rating)}</span>
@@ -26,11 +26,13 @@ const POSTER_CARD = (f, { upcoming = false, cls = "" } = {}) => `<article class=
 /* ---------- Hero coverflow (theo mẫu "Voyage"): nền = ảnh phim đang chọn làm mờ, 5 poster xếp phối cảnh đối xứng,
    tiêu đề in hoa lớn đè lên thẻ giữa; kéo / vuốt xoay mượt có quán tính rồi tự hít vào thẻ gần nhất; mũi tên, chấm, phím ← →, tự chuyển 6 giây. ---------- */
 /* hero: mọi phim đang chiếu (hot trước) rồi tới mọi phim sắp chiếu theo ngày khởi chiếu */
-const cfFilms = () => [...nowShowing().sort((a, b) => (fmeta(b).hot ? 1 : 0) - (fmeta(a).hot ? 1 : 0)), ...comingSoon()];
-const CF = { p: 0, target: 0, drag: null, vel: 0, raf: 0, active: -1, pauseUntil: 0, t: 0, bg: 0 };
+/* CF.src (hàm) = nguồn phim khác cho dải phim (Bán tại quầy dùng lại dải này); CF.overlay = phần chữ + nút dưới thẻ; CF.idxKey = nơi nhớ thẻ đang chọn */
+const cfFilms = () => CF.src ? CF.src() : [...nowShowing().sort((a, b) => (fmeta(b).hot ? 1 : 0) - (fmeta(a).hot ? 1 : 0)), ...comingSoon()];
+const cfIdxKey = () => (CF.src && CF.idxKey) || "cfIdx";
+const CF = { p: 0, target: 0, drag: null, vel: 0, raf: 0, active: -1, pauseUntil: 0, t: 0, bg: 0, spin: null, hold: false };   // spin: đang quay một vòng (trợ lý Bắp); hold: giữ nguyên phim đang giới thiệu
 function coverflowHtml() {
   const films = cfFilms(); if (!films.length) return "";
-  const idx = Math.min(films.length - 1, Math.max(0, Math.round(S.view.cfIdx || 0))), f = films[idx], m = fmeta(f);
+  const idx = Math.min(films.length - 1, Math.max(0, Math.round(S.view[cfIdxKey()] || 0))), f = films[idx], m = fmeta(f);
   const cardHtml = (x, i) => { const up = isUpcoming(x), mx = fmeta(x);
     return `<button type="button" class="cf-card" data-act="cf-card" data-v="${i}" aria-label="${esc(x.title)}" tabindex="-1">
       ${x.img ? `<img src="${x.img}" alt="" draggable="false" loading="${Math.abs(i - idx) <= 2 ? "eager" : "lazy"}">` : `<span class="grid size-full place-items-center bg-neutral-800 text-white/40">${ic("film", "size-8")}</span>`}
@@ -38,7 +40,7 @@ function coverflowHtml() {
       <span class="cf-badge-r">${up ? `<span class="rounded-md bg-white/20 px-2 py-0.5 text-xs font-medium text-white backdrop-blur">${RELEASE_TXT(x)}</span>` : mx.hot ? `<span class="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">${ic("flame", "size-3")}Hot</span>` : ""}</span>
       <span class="cf-cap"><span class="block truncate text-lg font-bold leading-tight">${esc(x.title)}</span><span class="mt-1.5 flex flex-wrap gap-1.5 text-xs text-white/85"><span class="rounded-md bg-white/15 px-1.5 py-0.5">${esc(x.genre)}</span><span class="rounded-md bg-white/15 px-1.5 py-0.5">${x.dur} phút</span></span></span>
     </button>`; };
-  return `<section class="cf-hero" data-cf data-n="${films.length}" aria-roledescription="carousel" aria-label="Phim nổi bật">
+  return `<section class="cf-hero ${CF.src ? "cf-inline" : ""}" data-cf data-n="${films.length}" aria-roledescription="carousel" aria-label="${CF.src ? "Chọn phim" : "Phim nổi bật"}">
     <div class="cf-bg" aria-hidden="true"><img class="cf-bg-img is-on" src="${m.backdrop || f.img || ""}" alt=""><img class="cf-bg-img" alt=""></div>
     <div class="cf-stage" data-cf-stage>${films.map(cardHtml).join("")}</div>
     <div class="cf-overlay" data-cf-overlay>${cfOverlay(f)}</div>
@@ -48,6 +50,7 @@ function coverflowHtml() {
   </section>`;
 }
 function cfOverlay(f) {
+  if (CF.src && CF.overlay) return CF.overlay(f);
   const up = isUpcoming(f);
   return `<p class="cf-tag"><b>${esc(f.title)}</b> · ${f.dur} phút · ${esc(RATING_TXT[f.rating] || "")}${up ? " · " + RELEASE_TXT(f) : ""}</p>
     <div class="cf-cta">${up ? `<button type="button" class="${B.primary} min-h-11 px-5" data-act="remind" data-v="${f.id}">${ic("bell")}Nhắc tôi</button>` : `<button type="button" class="${B.primary} min-h-11 px-5" data-act="film-book" data-v="${f.id}">${ic("ticket")}Đặt vé ngay</button>`}<button type="button" class="${BTN} min-h-11 border border-white/35 bg-white/10 text-white backdrop-blur hover:bg-white/20" data-act="film-detail" data-v="${f.id}">Chi tiết</button></div>`;
@@ -55,38 +58,69 @@ function cfOverlay(f) {
 const cfWrap = (d, n) => ((d % n) + n * 1.5) % n - n / 2;   // khoảng cách ngắn nhất trên vòng
 function cfFrame() {
   const box = $("[data-cf]"); if (!box) { CF.raf = 0; return; }
-  const n = +box.dataset.n, cards = $$(".cf-card", box), now = performance.now(), dt = Math.min(0.05, (now - (CF.t || now)) / 1000); CF.t = now;
-  const mobile = innerWidth < 640, stepX = mobile ? 150 : 330, rot = mobile ? 24 : 24;
-  if (!CF.drag) {
+  if (CF.box !== box) { CF.box = box; CF.cards = $$(".cf-card", box); CF.cw = 0; CF.lastP = NaN; CF.vis = true; CF.fc = 0; }   // DOM mới (trang vẽ lại): tìm lại thẻ một lần, không tìm mỗi khung hình
+  const n = +box.dataset.n, cards = CF.cards, now = performance.now(), dt = Math.min(0.05, (now - (CF.t || now)) / 1000); CF.t = now;
+  // dải phim khuất khỏi màn hình (đã cuộn xuống) → nghỉ hẳn: không tính, không tự chuyển
+  if (++CF.fc % 20 === 1) { const r = box.getBoundingClientRect(); CF.vis = r.bottom > 0 && r.top < innerHeight; }
+  if (!CF.vis && !CF.spin && !CF.tor && !CF.drag) { CF.raf = requestAnimationFrame(cfFrame); return; }
+  if (!CF.cw) { CF.cw = cards[0] ? (cards.find(c => !c._off) || cards[0]).offsetWidth || 300 : 300; CF.lastP = NaN; }
+  const mobile = innerWidth < 640, cw = CF.cw, stepX = mobile ? 150 : Math.max(230, cw * 1.1), rot = mobile ? 24 : 24;
+  if (CF.tor) return cfTornadoFrame(box, cards, n, now, stepX, rot);
+  if (CF.spin) {   // quay đều rồi chậm dần tới đúng phim được chọn
+    const k = Math.min(1, (now - CF.spin.t0) / CF.spin.dur), e = 1 - Math.pow(1 - k, 3.2); CF.p = CF.spin.from + (CF.spin.to - CF.spin.from) * e;
+    if (k >= 1) { const done = CF.spin.done; CF.p = CF.target = CF.spin.to; CF.spin = null; CF.vel = 0; CF.pauseUntil = now + 15000; box.classList.remove("is-spinning"); if (done) setTimeout(done, 0); }
+  } else if (!CF.drag) {
     if (Math.abs(CF.vel) > 0.02) { CF.p += CF.vel * dt; CF.vel *= Math.pow(0.05, dt); if (Math.abs(CF.vel) <= 0.3) { CF.target = Math.round(CF.p); CF.vel = 0; } }
     else { const diff = cfWrap(CF.target - CF.p, n); CF.p += diff * Math.min(1, dt * 7); if (Math.abs(diff) < 0.002) CF.p = CF.target;
-      if (now > CF.pauseUntil && !document.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches && CF.p === CF.target) { CF.target = CF.target + 1; CF.pauseUntil = now + 6000; } }
+      if (now > CF.pauseUntil && !CF.hold && !CF.src && !document.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches && CF.p === CF.target) { CF.target = CF.target + 1; CF.pauseUntil = now + 6000; } }
   }
-  cards.forEach((c, i) => { const d = cfWrap(i - CF.p, n), a = Math.abs(d), sg = Math.sign(d);
+  // đứng yên thì không đụng tới style; thẻ ở xa giữa (không nhìn thấy) thì gỡ khỏi dựng hình → ít lớp ghép, ít bộ nhớ, rê chuột nhẹ
+  if (CF.p !== CF.lastP) { CF.lastP = CF.p; cards.forEach((c, i) => { const d = cfWrap(i - CF.p, n), a = Math.abs(d), sg = Math.sign(d);
+    if (a > 3.2) { if (!c._off) { c.style.display = "none"; c._off = 1; c.classList.remove("is-active"); } return; } if (c._off) { c.style.display = ""; c._off = 0; }
     c.style.transform = `translate(-50%, -50%) translateX(${d * stepX}px) translateZ(${-a * 150}px) rotateY(${-sg * Math.min(a, 2.2) * rot}deg) scale(${Math.max(.7, 1 - a * .07)})`;
     c.style.filter = `brightness(${Math.max(.3, 1 - a * .28)})`; c.style.opacity = a > 2.7 ? 0 : a > 2.2 ? (2.7 - a) / .5 : 1; c.style.zIndex = 30 - Math.round(a * 10);
-    c.classList.toggle("is-active", a < .5); });
+    c.classList.toggle("is-active", a < .5); }); }
   const act = ((Math.round(CF.p) % n) + n) % n;
-  if (act !== CF.active) { const f = cfFilms()[act]; if (f) {
+  if (act !== CF.active && !CF.spin) { const f = cfFilms()[act]; if (f) {
     const first = CF.active === -1 || CF.active == null, ov = $("[data-cf-overlay]", box);
     if (ov && !first) { ov.style.minHeight = ov.offsetHeight + "px"; ov.innerHTML = cfOverlay(f); ov.classList.remove("cf-in"); void ov.offsetWidth; ov.classList.add("cf-in"); requestAnimationFrame(() => { ov.style.minHeight = ""; }); }
     else if (ov && ov.dataset.for !== f.id) ov.innerHTML = cfOverlay(f);
     if (ov) ov.dataset.for = f.id;
     const imgs = $$(".cf-bg-img", box), want = fmeta(f).backdrop || f.img || ""; if (!first && imgs[CF.bg] && imgs[CF.bg].getAttribute("src") !== want) { const nxt = imgs[(CF.bg + 1) % 2]; nxt.src = want; imgs.forEach((im, k) => im.classList.toggle("is-on", k === (CF.bg + 1) % 2)); CF.bg = (CF.bg + 1) % 2; } else if (first) { CF.bg = imgs.findIndex(im => im.classList.contains("is-on")); if (CF.bg < 0) CF.bg = 0; if (imgs[CF.bg] && imgs[CF.bg].getAttribute("src") !== want) imgs[CF.bg].src = want; }
-    $$("[data-act=cf-dot]", box).forEach((d, i) => d.setAttribute("aria-selected", String(i === act))); const ctr = $("[data-cf-counter]", box); if (ctr) ctr.textContent = act + 1; } CF.active = act; S.view.cfIdx = act; }
+    $$("[data-act=cf-dot]", box).forEach((d, i) => d.setAttribute("aria-selected", String(i === act))); const ctr = $("[data-cf-counter]", box); if (ctr) ctr.textContent = act + 1; } CF.active = act; S.view[cfIdxKey()] = act; }
   if (!box.dataset.ready) { box.dataset.ready = "1"; requestAnimationFrame(() => box.classList.add("is-ready")); }   // khung đầu đặt vị trí không hiệu ứng, từ khung sau mới chuyển động
   CF.raf = requestAnimationFrame(cfFrame);
 }
-function cfGo(v) { const box = $("[data-cf]"); if (!box) return; const n = +box.dataset.n; CF.vel = 0;
+/** Quay dải phim ít nhất 10 thẻ (một vòng nếu ít phim) rồi dừng ở thẻ idx; trả về thời lượng (ms) */
+function cfSpinTo(idx, done) { const box = $("[data-cf]"); if (!box) return 0; const n = +box.dataset.n, cur = Math.round(CF.p); let dist = (((idx - cur) % n) + n) % n; while (dist < 10) dist += n;
+  const dur = Math.min(3400, 1500 + dist * 55); CF.vel = 0; CF.drag = null; CF.spin = { from: CF.p, to: cur + dist, t0: performance.now(), dur, done }; if (!CF.raf) CF.raf = requestAnimationFrame(cfFrame); return dur; }
+/** Lốc xoáy: các thẻ xoáy trôn ốc vào giữa, nhỏ dần rồi biến mất (2,4 giây); sau đó dải phim bung ra lại quanh thẻ idx (0,8 giây). Trả về tổng thời lượng */
+function cfTornado(idx, done) { const box = $("[data-cf]"); if (!box) return 0; CF.vel = 0; CF.drag = null; CF.spin = null; CF.tor = { phase: "in", t0: performance.now(), dur: 2400, to: idx, done }; if (!CF.raf) CF.raf = requestAnimationFrame(cfFrame); return 3200; }
+function cfTornadoFrame(box, cards, n, now, stepX, rot) {
+  const T = CF.tor, k = Math.min(1, (now - T.t0) / T.dur);
+  if (T.phase === "in") { const e = k * k;
+    cards.forEach((c, i) => { const d = cfWrap(i - CF.p, n), a = Math.abs(d); if (a > 4.2) { if (!c._off) { c.style.display = "none"; c._off = 1; } return; } if (c._off) { c.style.display = ""; c._off = 0; }
+      const rho = a * stepX * Math.pow(1 - e, 1.25), phi = (d >= 0 ? 0 : Math.PI) + e * Math.PI * 6 * (1 + a * .07);
+      c.style.transform = `translate(-50%, -50%) translate(${Math.cos(phi) * rho}px, ${Math.sin(phi) * rho * .42 - e * 30}px) translateZ(${-a * 150 * (1 - e)}px) rotateZ(${e * 620 * (d >= 0 ? 1 : -1)}deg) scale(${Math.max(.1, (1 - a * .07) * (1 - e * .9))})`;
+      c.style.filter = `brightness(${Math.max(.3, 1 - a * .28) + e * .3})`; c.style.opacity = a > 6 ? 0 : e > .78 ? Math.max(0, (1 - e) / .22) : a > 2.7 ? Math.min(1, e * 3) : 1; c.style.zIndex = 30 - Math.round(a * 10); c.classList.remove("is-active"); });
+    if (k >= 1) { CF.p = CF.target = T.to; CF.active = -1; T.phase = "out"; T.t0 = now; T.dur = 800; }
+  } else { const g = 1 - Math.pow(1 - k, 3), ob = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);   // bung ra, hơi vọt quá rồi về
+    cards.forEach((c, i) => { const d = cfWrap(i - CF.p, n), a = Math.abs(d), sg = Math.sign(d); if (a > 3.2) { if (!c._off) { c.style.display = "none"; c._off = 1; } return; } if (c._off) { c.style.display = ""; c._off = 0; }
+      c.style.transform = `translate(-50%, -50%) translateX(${d * stepX * ob}px) translateZ(${-a * 150 * g}px) rotateY(${-sg * Math.min(a, 2.2) * rot * g}deg) rotateZ(${(1 - g) * -120 * (sg || 1)}deg) scale(${Math.max(.7, 1 - a * .07) * (.15 + .85 * ob)})`;
+      c.style.filter = `brightness(${Math.max(.3, 1 - a * .28)})`; c.style.opacity = (a > 2.7 ? 0 : a > 2.2 ? (2.7 - a) / .5 : 1) * Math.min(1, k * 2.5); c.style.zIndex = 30 - Math.round(a * 10); c.classList.toggle("is-active", a < .5); });
+    if (k >= 1) { const done = T.done; CF.tor = null; CF.lastP = NaN; CF.pauseUntil = now + 15000; if (done) setTimeout(done, 0); } }
+  CF.raf = requestAnimationFrame(cfFrame);
+}
+function cfGo(v) { const box = $("[data-cf]"); if (!box) return; const n = +box.dataset.n; CF.vel = 0; CF.spin = null; CF.hold = false;
   if (v === "next") CF.target = Math.round(CF.p) + 1; else if (v === "prev") CF.target = Math.round(CF.p) - 1; else CF.target = Math.round(CF.p) + cfWrap(+v - Math.round(CF.p), n);
   CF.pauseUntil = performance.now() + 7000; }
 function cfAuto() {
   const box = $("[data-cf]"); if (!box) return; CF.t = 0; CF.active = -1;
   if (!box.dataset.bound) {
     // DOM mới (vẽ lại trang khi dữ liệu về): gắn sự kiện, đặt vị trí theo phim đang chọn, tạm dừng tự chuyển 6 giây
-    box.dataset.bound = "1"; CF.p = CF.target = Math.round(S.view.cfIdx || 0); CF.vel = 0; CF.pauseUntil = performance.now() + 6000;
+    box.dataset.bound = "1"; CF.p = CF.target = Math.round(S.view[cfIdxKey()] || 0); CF.vel = 0; CF.pauseUntil = performance.now() + 6000;
     const stage = $("[data-cf-stage]", box), kpx = () => 1 / (innerWidth < 640 ? 150 : 330);   // thẻ / px kéo
-    stage.addEventListener("pointerdown", e => { if (e.button) return; CF.drag = { x: e.clientX, p: CF.p, moved: false, lastX: e.clientX, lastT: performance.now(), v: 0 }; CF.vel = 0; });
+    stage.addEventListener("pointerdown", e => { if (e.button) return; if (CF.tor) return; CF.spin = null; CF.hold = false; box.classList.remove("is-spinning"); CF.drag = { x: e.clientX, p: CF.p, moved: false, lastX: e.clientX, lastT: performance.now(), v: 0 }; CF.vel = 0; });
     stage.addEventListener("pointermove", e => { const d = CF.drag; if (!d) return; const now = performance.now(); CF.p = d.p - (e.clientX - d.x) * kpx(); if (Math.abs(e.clientX - d.x) > 6) d.moved = true; const dt = Math.max(1, now - d.lastT); d.v = -(e.clientX - d.lastX) * kpx() / dt * 1000; d.lastX = e.clientX; d.lastT = now; });
     const end = () => { const d = CF.drag; if (!d) return; CF.drag = null; CF.vel = Math.max(-6, Math.min(6, d.v)); if (Math.abs(CF.vel) <= 0.3) { CF.vel = 0; CF.target = Math.round(CF.p); } CF.pauseUntil = performance.now() + 7000; if (d.moved) { stage.dataset.swiped = "1"; setTimeout(() => delete stage.dataset.swiped, 80); } };
     addEventListener("pointerup", end); addEventListener("pointercancel", end);   // thả chuột ngoài khung vẫn kết thúc kéo; không bắt pointer để click vào thẻ còn tới được thẻ
@@ -140,7 +174,7 @@ function footerHtml() {
 
 /* ---------- Trang chủ ---------- */
 function vHome() {
-  const c = curCinema();
+  CF.src = null; CF.overlay = null; const c = curCinema();
   const showing = nowShowing().sort((a, b) => (fmeta(b).hot ? 1 : 0) - (fmeta(a).hot ? 1 : 0)), soon = comingSoon();
   const loading = !S.shows.length && Remote.status === "connecting";
   // hai dải kéo ngang (vuốt / kéo chuột / nút ‹ ›) như app CGV; "Xem tất cả" sang Lịch chiếu
@@ -151,14 +185,14 @@ function vHome() {
   const soonBlock = soon.length ? strip(soon.map(f => POSTER_CARD(f, { upcoming: true, cls: W }))) : card(emptyState("calendar", "Chưa có phim sắp chiếu", "Theo dõi để nhận thông báo khi có phim mới."));
   const body = `<h1 class="sr-only">CineVin – đặt vé xem phim online tại ${esc(c.name)} và 6 cơ sở khác</h1>
     ${coverflowHtml()}${quickBookHtml()}
-    <section class="mb-10" id="sec-dangchieu" aria-labelledby="h-phim">${SECTION_HEAD(`<span id="h-phim">Phim đang chiếu</span>`, `Tại ${esc(c.name)} và toàn hệ thống · lịch 10 ngày tới`, seeAll)}${nowBlock}</section>
-    <section class="mb-10 scroll-mt-24" id="sec-sapchieu" aria-labelledby="h-sapchieu">${SECTION_HEAD(`<span id="h-sapchieu">Phim sắp chiếu</span>`, "Đặt lịch nhắc để không bỏ lỡ suất đầu tiên", `<button type="button" data-act="soon-all" class="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-0.5 text-sm font-medium text-primary hover:underline">Xem tất cả${ic("chevron-right", "size-4")}</button>`)}${soonBlock}</section>
-    <section class="mb-10" aria-labelledby="h-uudai">${SECTION_HEAD(`<span id="h-uudai">Ưu đãi và tiện ích</span>`, "Những thứ làm CineVin khác rạp thường")}
-      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">${PERKS.map(([i, t, d, k]) => `<article class="flex gap-3 rounded-2xl border border-border bg-surface p-4"><span class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-light text-primary">${ic(i, "size-5")}</span><div class="min-w-0"><p class="text-xs font-medium uppercase tracking-wide text-muted">${k}</p><h3 class="mt-0.5 font-semibold">${t}</h3><p class="mt-1 text-pretty text-sm text-muted">${d}</p></div></article>`).join("")}</div></section>
-    <section class="mb-6 overflow-hidden rounded-3xl bg-foreground text-surface" aria-labelledby="h-cach">
+    <section class="mb-10" id="sec-dangchieu" data-rv="dangchieu" aria-labelledby="h-phim">${SECTION_HEAD(`<span id="h-phim">Phim đang chiếu</span>`, `Tại ${esc(c.name)} và toàn hệ thống · lịch 10 ngày tới`, seeAll)}${nowBlock}</section>
+    <section class="mb-10 scroll-mt-24" id="sec-sapchieu" data-rv="sapchieu" aria-labelledby="h-sapchieu">${SECTION_HEAD(`<span id="h-sapchieu">Phim sắp chiếu</span>`, "Đặt lịch nhắc để không bỏ lỡ suất đầu tiên", `<button type="button" data-act="soon-all" class="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-0.5 text-sm font-medium text-primary hover:underline">Xem tất cả${ic("chevron-right", "size-4")}</button>`)}${soonBlock}</section>
+    <section class="mb-10" data-rv="uudai" aria-labelledby="h-uudai">${SECTION_HEAD(`<span id="h-uudai">Ưu đãi và tiện ích</span>`, "Những thứ làm CineVin khác rạp thường")}
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-rv-kids>${PERKS.map(([i, t, d, k]) => `<article class="mo-lift mo-glow flex gap-3 rounded-2xl border border-border bg-surface p-4"><span class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-light text-primary">${ic(i, "size-5")}</span><div class="min-w-0"><p class="text-xs font-medium uppercase tracking-wide text-muted">${k}</p><h3 class="mt-0.5 font-semibold">${t}</h3><p class="mt-1 text-pretty text-sm text-muted">${d}</p></div></article>`).join("")}</div></section>
+    <section class="mb-6 overflow-hidden rounded-3xl bg-foreground text-surface" data-rv="cach" aria-labelledby="h-cach">
       <div class="grid gap-6 p-6 sm:grid-cols-[1.1fr_1fr] sm:items-center sm:p-10">
         <div><p class="text-xs font-medium uppercase tracking-wide text-surface/60">Mua vé trong 1 phút</p><h2 id="h-cach" class="mt-1 text-2xl font-bold">Ba bước là có vé</h2>
-          <ol class="mt-5 grid gap-4">${[["Chọn phim và suất", "Lịch 10 ngày tại 7 cơ sở, lọc theo rạp hoặc theo phim."], ["Chọn ghế và thanh toán", "Sơ đồ ghế thời gian thực, giữ ghế 5 phút, giá tự áp theo tuổi đã xác thực."], ["Quét QR vào rạp", "QR đổi mỗi 15 giây trong Vé của tôi, không cần đổi vé in."]].map(([t, d], i) => `<li class="flex gap-3"><span class="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground">${i + 1}</span><div><p class="font-semibold">${t}</p><p class="text-sm text-surface/70">${d}</p></div></li>`).join("")}</ol>
+          <ol class="mt-5 grid gap-4" data-rv-kids>${[["Chọn phim và suất", "Lịch 10 ngày tại 7 cơ sở, lọc theo rạp hoặc theo phim."], ["Chọn ghế và thanh toán", "Sơ đồ ghế thời gian thực, giữ ghế 5 phút, giá tự áp theo tuổi đã xác thực."], ["Quét QR vào rạp", "QR đổi mỗi 15 giây trong Vé của tôi, không cần đổi vé in."]].map(([t, d], i) => `<li class="flex gap-3"><span class="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground">${i + 1}</span><div><p class="font-semibold">${t}</p><p class="text-sm text-surface/70">${d}</p></div></li>`).join("")}</ol>
           <div class="mt-6 flex flex-wrap gap-2"><a href="#/lich" class="${B.primary} min-h-11 px-5">${ic("calendar-days")}Xem lịch chiếu</a>${Auth.user ? "" : `<a href="#/dangky" class="${BTN} min-h-11 border border-white/30 bg-white/10 text-surface hover:bg-white/20">Tạo tài khoản</a>`}</div></div>
         <img src="${HOME_IMG("1478720568477-152d9b164e26")}" alt="Phòng chiếu CineVin" loading="lazy" class="aspect-[4/3] w-full rounded-2xl object-cover">
       </div></section>`;
@@ -221,3 +255,37 @@ function maybePromo() {
     // sheet tự xử lý nút của mình (bộ bắt click toàn cục bỏ qua #modal-root)
     PROMO_SHEET.el.onclick = e => { const b = e.target.closest("[data-act]"); if (b && A[b.dataset.act]) { A[b.dataset.act](b); return; } if (e.target.closest('[data-m="close"]') && PROMO_SHEET) PROMO_SHEET.close(); }; }, 900);
 }
+
+/* ---------- Hộp đặt vé riêng của một phim (bấm phim ở trang chủ / chi tiết): rạp → ngày → giờ, bấm giờ là sang chọn ghế ---------- */
+const BOOK = { sheet: null };
+function bookHtml() {
+  const b = S.view.bk || {}, f = film(b.film); if (!f) return "";
+  const now = Date.now(), m = fmeta(f), ss = S.shows.filter(s => s.filmId === f.id && s.status !== "cancelled" && new Date(s.start).getTime() > now);
+  const curId = curCinema().id, cins = CINEMAS.filter(c => c.active !== false && ss.some(s => cinemaOf(s).id === c.id)).sort((x, y) => (y.id === curId) - (x.id === curId));
+  const cid = cins.some(c => c.id === b.cinema) ? b.cinema : (cins[0] || {}).id, sc = ss.filter(s => cinemaOf(s).id === cid);
+  const days = [...new Set(sc.map(s => dayKey(s.start)))].sort((x, y) => new Date(x) - new Date(y)), day = days.includes(b.day) ? b.day : days[0];
+  const times = sc.filter(s => dayKey(s.start) === day).sort((x, y) => new Date(x.start) - new Date(y.start)); b.cinema = cid; b.day = day;
+  const head = `<div class="flex gap-4">${poster(f, "h-36 w-24 shrink-0 rounded-xl")}<div class="min-w-0 flex-1 pr-8"><div class="flex flex-wrap items-center gap-2"><h2 class="text-lg font-bold leading-tight">${esc(f.title)}</h2>${rate(f.rating)}</div><p class="mt-1 text-sm text-muted">${esc(f.genre)} · ${f.dur} phút${m.hot ? " · đang hot" : ""}</p>${m.desc ? `<p class="mt-2 line-clamp-3 text-pretty text-sm text-foreground/80">${esc(m.desc)}</p>` : ""}
+      <button type="button" class="mt-2 inline-flex min-h-8 cursor-pointer items-center gap-1 text-sm font-medium text-primary hover:underline" data-act="bk-detail" data-v="${f.id}">Xem chi tiết phim${ic("chevron-right", "size-4")}</button></div>
+    <button type="button" class="${B.icon} absolute right-3 top-3" data-m="close" aria-label="Đóng">${ic("x", "size-5")}</button></div>`;
+  if (!cins.length) return head + `<div class="rounded-xl bg-background p-4 text-center"><p class="text-sm font-medium">${isUpcoming(f) ? RELEASE_TXT(f) + " – chưa mở bán vé" : "Hiện chưa có suất chiếu nào mở bán"}</p><p class="mt-1 text-sm text-muted">Bấm Nhắc tôi để được báo khi phim mở bán.</p><button type="button" class="${B.primary} mt-3 min-h-10" data-act="bk-remind" data-v="${f.id}">${ic("bell")}Nhắc tôi</button></div>`;
+  const lab = t => `<p class="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted">${t}</p>`;
+  return head + `<div data-bk-cinemas>${lab("Rạp")}<div class="flex flex-wrap gap-2" data-seg="bk-cinema">${cins.map(c => { const on = c.id === cid, n = ss.filter(s => cinemaOf(s).id === c.id).length;
+        return `<button type="button" data-act="bk-cinema" data-v="${c.id}" aria-pressed="${on}" title="${esc(c.name)} · ${esc(c.address || c.city)}" class="grid min-h-11 cursor-pointer content-center rounded-xl border px-3 text-left ${on ? "border-primary bg-primary-light" : "border-border-strong bg-surface hover:bg-button-hover"}"><span class="text-sm font-medium leading-tight">${esc(c.name.replace("CineVin ", ""))}</span><span class="text-[11px] leading-tight text-muted">${esc(c.city)} · ${n} suất</span></button>`; }).join("")}</div></div>
+    <div data-bk-days>${lab("Ngày")}<div class="flex flex-wrap gap-2" data-seg="bk-day">${days.slice(0, 14).map(d => { const x = new Date(d), on = d === day, wk = x.getDay() === 0 || x.getDay() === 6, top = dayLabel(x).startsWith("Hôm") ? "Hôm nay" : dayLabel(x).startsWith("Ngày mai") ? "Ngày mai" : ["CN", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"][x.getDay()];
+      return `<button type="button" data-act="bk-day" data-v="${esc(d)}" aria-pressed="${on}" title="${dayLabel(x)}" class="grid h-12 w-[64px] cursor-pointer place-content-center rounded-xl border text-center leading-none ${on ? "border-primary bg-primary text-primary-foreground" : "border-border-strong bg-surface hover:bg-button-hover"}"><span class="text-[11px] ${on ? "text-primary-foreground/85" : wk ? "text-primary" : "text-muted"}">${top}</span><span class="mt-1 text-sm font-semibold tabular-nums">${ddmm(x)}</span></button>`; }).join("")}</div></div>
+    <div data-bk-times>${lab(`Giờ chiếu · ${esc(cinema(cid).name.replace("CineVin ", ""))} · ${dayLabel(day)}`)}<div class="flex flex-wrap gap-2">${times.map(s => timeChip(s).replace('data-act="pick-show"', 'data-act="bk-time"')).join("")}</div></div>
+    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3"><p class="text-xs text-muted">Bấm một giờ chiếu để sang chọn ghế. Ghế được giữ 5 phút.</p><button type="button" class="${B.ghost} min-h-9 px-2" data-act="bk-full" data-v="${f.id}">Xem lịch đầy đủ</button></div>`;
+}
+function bookRefresh() { if (!BOOK.sheet) return; BOOK.sheet.set(bookHtml()); const x = $("[data-m=close]", BOOK.sheet.el); if (x) x.onclick = BOOK.sheet.close; if (typeof moSegSlide === "function") moSegSlide(); if (typeof vinFollow === "function") vinFollow(); }
+function bookSheet(fid) {
+  const f = film(fid); if (!f) return; S.view.bk = { film: fid, cinema: curCinema().id, day: null }; BOOK.picked = false;
+  if (typeof vinStop === "function") { vinStop(); if (VIN.el) { VIN.tour = null; VIN.open = false; $(".vin-bubble", VIN.el).hidden = true; vinGoHome(false); } if (typeof CF !== "undefined") CF.hold = true; }
+  BOOK.sheet = openSheet(bookHtml(), { wide: true, label: "Đặt vé " + f.title, onClose() { BOOK.sheet = null; if (typeof CF !== "undefined") { CF.hold = false; CF.pauseUntil = performance.now() + 4000; } if (typeof vinTourEnd === "function" && VIN.el && VIN.tour === "book") vinTourEnd(false); if (!BOOK.picked && typeof vinBookClosed === "function") setTimeout(vinBookClosed, 350); } });
+  // hộp thoại không đi qua bộ xử lý bấm chung của trang → tự nhận các nút bk-* của mình
+  BOOK.sheet.el.addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (!b || b.disabled || !/^bk-/.test(b.dataset.act)) return; const fn = A[b.dataset.act]; if (fn) { e.preventDefault(); fn(b); } });
+  BOOK.sheet.el.classList.add("relative"); BOOK.sheet.el.dataset.book = fid; const x = $("[data-m=close]", BOOK.sheet.el); if (x) x.onclick = BOOK.sheet.close;
+  // lần đầu trong phiên: Bắp tới cạnh hộp và chỉ từng bước rạp → ngày → giờ
+  if (typeof vinTourStart === "function" && !vinTold().book && !vinMuted() && $("[data-bk-times]", BOOK.sheet.el)) { vinMark("book"); setTimeout(() => { if (BOOK.sheet) vinTourStart("book"); }, 450); }
+}
+window.addEventListener("resize", () => { CF.cw = 0; CF.lastP = NaN; }, { passive: true });   // đổi cỡ cửa sổ → đo lại bề rộng thẻ, xếp lại

@@ -15,7 +15,7 @@ const check = (n, c, info = "") => { const l = `${c ? "PASS" : "FAIL"}  ${n}${in
 const center = async sel => ev(`(()=>{const b=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return [b.left+b.width/2,b.top+b.height/2]})()`);
 const key = async (code, down, ms = 0) => { await send("Input.dispatchKeyEvent", { type: down ? "keyDown" : "keyUp", code, key: code.replace("Key", ""), windowsVirtualKeyCode: { KeyW: 87, KeyE: 69, KeyA: 65, ShiftLeft: 16, Escape: 27 }[code] || 0 }); if (ms) await sleep(ms); };
 const drag = async (from, to, steps = 8) => { await send("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", clickCount: 1 }); for (let k = 1; k <= steps; k++) { await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + (to[0] - from[0]) * k / steps, y: from[1] + (to[1] - from[1]) * k / steps, button: "left", buttons: 1 }); await sleep(30); } await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1 }); await sleep(500); };
-await send("Runtime.enable"); await send("Page.enable"); await send("Page.navigate", { url: BASE + "#/dangnhap" }); await sleep(5000);
+await send("Runtime.enable"); await send("Page.enable"); await send("Page.addScriptToEvaluateOnNewDocument", { source: "try{sessionStorage.setItem('cinevin-vin-off','1')}catch(e){}" }); await send("Page.navigate", { url: BASE + "#/dangnhap" }); await sleep(5000);
 try {
   await ev("window.confirm=()=>true; localStorage.clear(); 1"); await ev("document.querySelector('[data-act=demo-login][data-u=quanly]').click(); 1"); await sleep(2500);
   await ev("location.hash='#/coso'; 1"); await sleep(1200);
@@ -90,7 +90,7 @@ try {
   await shot("rd_06_tuy_chinh");
   await ev("document.querySelector('[data-act=rd-preset][data-v=\"4dx\"]').click(); 1"); await sleep(1200);
   await ev("document.querySelector('#rd-name').value='Phòng thử kéo thả'; document.querySelector('#rd-name').dispatchEvent(new Event('input',{bubbles:true})); 1");
-  await ev("document.querySelector('[data-act=rd-save]').click(); 1"); await sleep(4000);
+  await ev("document.querySelector('[data-act=rd-save]').click(); 1"); await sleep(2500); for (let i = 0; i < 30 && !(await ev(`!!room('${newId}') && !RD.isNew && !!document.querySelector('[data-act=rd-del]')`)); i++) await sleep(500);   // chờ máy chủ lưu xong
   check("Thêm phòng mới từ mẫu 4DX (8×12, khối 4+4+4) → lưu, có trong danh sách phòng kèm mẫu", await ev(`!!room('${newId}') && room('${newId}').rows===8 && room('${newId}').cols===12 && Object.values(room('${newId}').seatMap||{}).includes('vip') && room('${newId}').layout && room('${newId}').layout.preset==='4dx' && [...aisleAfter(room('${newId}'))].join()==='3,7'`), newId);
   await ev("window.confirm=()=>true; document.querySelector('[data-act=rd-del]').click(); 1"); await sleep(5000);
   check("Xoá phòng thử → không còn", await ev(`!room('${newId}') || room('${newId}').id!=='${newId}'`) && await ev("location.hash==='#/coso'"), await ev(`room('${newId}') ? 'vẫn còn ' + room('${newId}').id : 'đã xoá'`));

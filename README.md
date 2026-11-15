@@ -128,6 +128,70 @@ Mô hình **Tỉnh/Thành → Rạp (mã 3 số) → Phòng → Suất**, 7 rạ
 - Trên máy: `python -m http.server 8000` rồi mở `http://localhost:8000` (camera chỉ chạy trên HTTPS hoặc localhost).
 - Ghép nối điện thoại: `?pair=MÃ`.
 
+## Bảng kéo thả ở Tổng quan (quản lý)
+Trang **Tổng quan** của quản lý là bảng điều khiển kéo thả (`js/views-board.js`), ba bước ghi ngay trên trang: ① **bấm một thẻ rạp** (suất và lấp đầy của ngày đang xem; quản lý rạp chỉ thấy rạp mình) → ② **kéo phim từ khay thả vào làn phòng, đúng giờ muốn chiếu** (khung xem trước và nhãn nổi ghi giờ bắt đầu – kết thúc; làm tròn 5 phút, tự bám sát suất liền trước / sau, cộng 15 phút dọn phòng; viền đỏ kèm lý do khi trùng suất, giờ đã qua, phòng tạm ngưng) → ③ **kéo suất** sang trái / phải để đổi giờ, sang làn khác để đổi phòng (suất đã bán vé chỉ đổi giờ), vào **thùng rác** để huỷ (vé tự hoàn tiền). Thả phim vào thẻ rạp = phát hành phim cho rạp; thả phim vào thùng rác = ngừng phát hành ở rạp đang chọn; phim chưa phát hành thả vào phòng thì tự phát hành. Có **Hoàn tác**, **Chép sang ngày kế**, **Thêm phòng**; bấm tên phòng để thiết kế phòng, bấm suất để xem vé và sửa giờ chính xác. Cũng có thể bấm phim để *cầm* rồi bấm vào phòng đúng giờ (tiện trên màn cảm ứng).
+
+**Không cuộn ngang trên máy tính**: thẻ rạp và 14 ô ngày tự xuống dòng; lưới phòng × giờ co vừa bề rộng (mỗi suất là một ô poster có giờ và % lấp đầy, tên phim ở chú thích khi rê chuột); khay phim là lưới poster 3 cột dính bên trái, lọc *Đang chiếu / Tất cả* và ô tìm; trục giờ mặc định 8h → 1h sáng, tự nới theo suất và khi giữ phim / suất sát mép trái / phải của lưới. Nút **Phóng to** chuyển sang lưới rộng cuộn ngang (có tên phim) cho ai muốn căn từng 5 phút; màn nhỏ hơn 1024 px dùng luôn lưới cuộn ngang. Thùng rác nổi ở đáy màn hình khi đang kéo; giữ chuột sát mép trên / dưới thì trang tự cuộn. Mọi thao tác đi qua các hàm máy chủ cũ (`add_show_s`, `update_show_s`, `cancel_show_s`, `set_film_cinema_s`). Kiểm thử: `node tools/e2e-board.mjs` (28 bước ở khung 1176×897, kéo thả bằng chuột thật qua CDP, có kiểm không cuộn ngang, ô Thêm phim, tự xếp thông minh và huỷ toàn bộ).
+
+**Thêm phim ngay trong khay**: ô đầu tiên của khay là ô poster viền đứt có dấu cộng (*Thêm phim*; có cả khi thu gọn lẫn khi *Xem thêm*). Quản lý chuỗi bấm → hộp Thêm phim vào kho; lưu xong phim được *cầm* sẵn để bấm / kéo vào phòng. Quản lý rạp bấm → mở tất cả phim của kho để phát hành thêm cho rạp mình.
+
+**Tự xếp thông minh** (nút cạnh lưới): lấp các khoảng trống của ngày đang xem để kín lịch và tối đa doanh thu ước tính. Mỗi suất được chấm: số ghế phòng × tỉ lệ lấp đầy dự kiến × giá vé người lớn của phòng hôm đó; tỉ lệ lấp đầy dự kiến = sức hút của phim (phim hot, tỉ lệ bán đã ghi nhận, số suất phim đang có trên toàn chuỗi) × nhu cầu theo giờ (cao điểm 19h–21h30, cuối tuần ban ngày đông hơn) × độ hợp nhãn tuổi với giờ (P/K ban ngày, T16/T18 buổi tối) ÷ số suất cùng phim bắt đầu gần giờ đó. Xếp theo thời gian trên mọi phòng (phòng lớn chọn trước, các phòng lệch nhau 10 phút, mở 9h, suất cuối bắt đầu trước 23h15), phim chưa có suất trong ngày được ưu tiên, phim chưa tới ngày khởi chiếu bị loại, suất đang có giữ nguyên. Kết quả chỉ là **đề xuất**: hiện ngay trên lưới bằng ô viền đứt kèm thanh tóm tắt (số suất, doanh thu ước tính, kín lịch trước → sau); bấm một ô để bỏ riêng suất đó, *Xếp cách khác* để thử phương án khác, *Thêm N suất này* để ghi lên máy chủ (có báo tiến độ, từng suất vẫn qua `add_show_s`), xong có nút *Bỏ N suất vừa tự xếp* để hoàn tác cả loạt.
+
+**Huỷ toàn bộ** (nút đỏ ở hàng công cụ): huỷ mọi suất *chưa chiếu* của rạp đang chọn trong ngày đang xem. Hộp xác nhận nêu số suất chưa bán vé sẽ huỷ, số suất đã bán vé kèm số vé, suất đã / đang chiếu được giữ nguyên; mặc định chỉ huỷ suất chưa bán vé, muốn huỷ cả suất đã bán vé (vé hoàn vào thẻ quà tặng) phải tự tick; có ô lý do và báo tiến độ. Huỷ xong nút Hoàn tác thành *Xếp lại N suất vừa huỷ* (xếp lại đúng phim, phòng, giờ; vé đã hoàn không khôi phục).
+
+## Kéo thả ở mọi trang quản lý
+Cùng một cách làm trên mọi trang để người mới nhìn là hiểu: dải 3 bước ở đầu, **kéo** một vật **thả** vào ô viền đứt (nhãn nổi theo chuột nói rõ việc sẽ làm, viền đỏ = không thả được), hoặc **bấm vật để cầm rồi bấm nơi thả** (màn cảm ứng; có thanh “Đang cầm …” ở đáy, Esc để bỏ). Giữ chuột sát mép trên / dưới màn hình thì trang tự cuộn. Màn 1176 px không trang nào phải cuộn ngang. Bộ máy chung ở `js/views-drag.js` (`data-dnd`, `data-drop`, `DND.kinds`); mọi việc ghi vẫn qua hàm máy chủ sẵn có.
+
+| Trang | Kéo gì | Thả vào đâu | Kết quả |
+| --- | --- | --- | --- |
+| Suất chiếu | phim · suất | phòng đúng giờ · thùng rác | cùng bảng với Tổng quan; bên dưới còn ô *gõ giờ chính xác / lặp nhiều ngày* (suất đang gõ hiện thành ô viền đứt trên bảng, chọn ngày xa hơn 14 ngày thì bảng thêm một ô ngày đó) |
+| Kho phim | phim | cột *Trong kho* ↔ *Đang chiếu ở rạp* · thẻ rạp · *Tất cả rạp* | phát hành / ngừng phát hành (`set_film_cinema_s`); nút bút trên poster = sửa phim; bảng phim × rạp vẫn còn (gập lại) |
+| Cơ sở & phòng | mẫu phòng (6 mẫu) | khung cơ sở | mở trình thiết kế phòng mới theo mẫu đó, xem 3D rồi Lưu |
+| Nhân sự · Nhân viên | nhân viên | khung rạp khác (quản lý chuỗi) | điều chuyển (`account_update_s`, có hỏi lại) |
+| Nhân sự · Bảng ca | ca mẫu Sáng / Chiều / Tối · ca đã phân | dòng nhân viên (ngày) · ô ngày (tuần) · thùng rác | phân ca (vị trí tự lấy theo vai trò), đổi giờ (bước 15 phút) / đổi người / đổi ngày, xoá ca (`shift_save_s`, `shift_delete_s`); trùng ca thì viền đỏ |
+| Nhân sự · Chấm công & nghỉ phép | đơn nghỉ phép / tăng ca chờ duyệt | ô *Duyệt* · ô *Từ chối* | duyệt / từ chối đơn (`leave_decide_s`); nút Duyệt / Từ chối vẫn còn |
+| Nhân sự · Bảng ca (ca tự đăng ký) | ca nhân viên tự đăng ký | ô *Duyệt* · ô *Từ chối* | duyệt / từ chối ca (`shift_approve_s`) |
+| Tài khoản & quyền | tài khoản | cột vai trò | đổi quyền (`account_update_s`, có hỏi lại; không tự đổi quyền của mình) |
+
+Báo cáo, Soát vé, Bán tại quầy, Ca của tôi, Kiểm thử là trang xem / quét / bấm chọn nên không có vật để kéo. Kiểm thử: `node tools/e2e-drag.mjs` (33 bước, khung 1176×897; đổi quyền và điều chuyển chỉ kiểm nội dung lệnh, không ghi lên máy chủ).
+
+## Chuyển động và trợ lý Bắp
+Lớp chuyển động dùng chung cho cả web nằm ở `css/motion.css` + `js/motion.js` (CSS thuần, không thêm thư viện), gọi qua `moAfterRender(route)` sau mỗi lần vẽ trang:
+- **Nút bấm:** mọi nút co 3% khi bấm (120 ms); nút chính nhấc nhẹ, mũi tên trượt theo hướng khi rê chuột (chỉ trên máy có chuột).
+- **Vào trang:** nội dung mờ dần + trượt lên 12–14 px, các khối lệch pha 50 ms; chỉ chạy khi đổi trang, không chạy lại khi dữ liệu realtime làm trang tự vẽ lại.
+- **Cuộn:** khối có `data-rv` hiện dần một lần khi cuộn tới (các phần tử con trong `data-rv-kids` lệch pha).
+- **Số liệu:** số trong `data-count` (ô KPI) chạy từ giá trị cũ tới giá trị mới; ghế vừa chọn nảy nhẹ.
+- **Kéo thả:** vật đang kéo là bản sao của chính nó bay theo con trỏ (`DragFx`), nơi thả "thở", thùng rác lắc khi rê tới, thả trúng thì phần tử đáp xuống, thả hụt thì bay về chỗ cũ. Nút **Xem làm mẫu** ở dải hướng dẫn cho một bàn tay diễn lại thao tác kéo thả của trang (`dndDemo`).
+- **Giảm chuyển động** (`prefers-reduced-motion`): chỉ còn mờ dần, không dịch chuyển, không lặp.
+
+**Bắp** (hộp bắp rang, tự vẽ bằng SVG; `js/vin.js`) là trợ lý đi cùng người dùng suốt hành trình:
+- **Đi lại và làm sáng:** Bắp nhảy tới đứng cạnh mục đang hướng dẫn, mục đó được làm sáng (`#vin-spot`: viền nhịp nhàng, phần còn lại tối nhẹ, vẫn bấm xuyên qua được); cuộn trang thì Bắp đi theo; mắt nhìn theo con trỏ. Bong bóng kính mờ tự chọn chỗ để không che mục đang sáng.
+- **Hướng dẫn từng bước, xuyên suốt** (`VIN_TOURS`): mỗi trang 1–4 bước ngắn, có *Tiếp · Bỏ qua · Xong*; bấm đúng mục đang sáng thì tự sang bước sau; sang trang khác Bắp hướng dẫn tiếp trang đó (mỗi trang một lần trong phiên). Khách: hộp đặt vé → chọn ghế → thanh toán → vé. Quản lý: từng bước kéo thả của trang, có nút *Làm mẫu*. Bắt tay vào việc (bấm ra ngoài) thì Bắp lùi về góc; bấm vào Bắp để xem lại.
+- **Trang chủ:** mỗi lần mở trang Bắp nói “Xin chào!” → “Chào mừng bạn đến với rạp phim CineVin…” → **quay một vòng dải phim** (`cfSpinTo`) → tới đứng cạnh **phim đang hot nhất** (được đặt nhiều ghế nhất, `vinHottest`) và giới thiệu: tên, lý do, suất gần nhất, số ghế, ghi chú nhãn tuổi; nút *Đặt vé · Phim khác · Chi tiết · Chưa muốn xem*. Các lần sau chọn theo điểm (`vinRank`).
+- **Khi khách từ chối / chưa chọn được:** *Chưa muốn xem* → Bắp không ép, hỏi thể loại (4 thể loại đang có suất) rồi quay tìm phim đúng thể loại; *Để tôi tự xem* → nói một câu rồi im; từ chối tới lần thứ ba → chỉ sang mục Phim sắp chiếu; mở hộp đặt vé rồi đóng mà chưa chọn giờ → hỏi thăm một lần; thể loại không còn suất, rạp đang chọn chưa có suất phim đó đều có câu riêng.
+- **Lốc xoáy:** để yên 3 phút ở trang chủ (không rê chuột, gõ, cuộn) thì Bắp gọi lốc xoáy – thẻ phim xoáy trôn ốc vào giữa, các khối khác trên trang bị cuốn theo (`cfTornado`) – rồi nhả ra một phim gợi ý và giới thiệu tiếp.
+- **Hỗ trợ quản lý** (bấm vào Bắp ở trang quản lý): bảng chọn nhanh có ô hỏi và các nút *Tóm tắt hôm nay · Phim bán chạy · Suất vắng · Hướng dẫn trang này*. Ô hỏi hiểu câu ngắn, không cần mạng (`vinAsk`): tên phim → số liệu phim + *Bán ở rạp nào* / *Xếp suất cho phim này*; tên rạp → số liệu rạp + chuyển rạp; tên nhân viên → mở Nhân sự; "doanh thu hôm nay" → tóm tắt; "suất vắng", "phim bán chạy", "sắp theo lấp đầy / doanh thu" → mở Báo cáo đúng thẻ và sắp bảng. Vào Báo cáo lần đầu trong phiên Bắp tự tóm tắt số liệu.
+- **Việc Bắp làm thay quản lý:** *Xếp kín lịch giúp tôi* (`vinFill`) – mở bảng xếp lịch của rạp đang chọn, dựng đề xuất bằng Tự xếp thông minh, trình bày số suất, % kín lịch, ước thu thêm; chỉ lưu khi bấm *Thêm N suất này*. *Phim & ghế hay được chọn* – mở thẻ *Thói quen khách* ở Báo cáo và đọc kết quả. Ở Bán tại quầy Bắp nhảy ra đổi kiểu chọn phim sang xoay (`vinPosIntro`).
+- **Lúc rảnh** (không ai thao tác ~22 giây, Bắp không bận): tự diễn một hoạt cảnh vài giây với đạo cụ bên cạnh – xem phim rồi cười, gõ bàn phím lia lịa, nhân vật nhảy ra khỏi màn hình làm Bắp giật mình (`vinSkit`); người dùng vừa động chuột là dừng.
+- **Nút ?:** các dải hướng dẫn và đoạn chú thích dài trước đây luôn hiện nay gom vào nút **?** cạnh tiêu đề (`helpBtn`) – bấm thì Bắp tới chỉ từng bước; nội dung chú thích nằm trong lời của Bắp.
+- Không hiện ở trang đăng nhập, soát vé, bán tại quầy, trong rạp 3D.
+
+**Xoá không hỏi lại:** xoá ca, phim, phòng, cơ sở, loại ghế, ngừng phát hành, huỷ suất chưa bán vé đều làm ngay (huỷ suất bằng thùng rác có nút *Xếp lại*). Chỉ còn một chỗ hỏi: huỷ suất **đã bán vé**, vì sẽ hoàn tiền cho khách và không hoàn tác được.
+
+**Cơ sở & phòng:** phòng của mỗi cơ sở gập lại thành một dòng “N phòng chiếu · loại phòng”, bấm để mở / thu gọn (`coso-toggle`); tìm theo mã / loại phòng thì tự mở cơ sở khớp.
+
+**Bán tại quầy – hai kiểu chọn phim:** *Danh sách* (thẻ phim + giờ chiếu) và *Xoay* (dùng lại dải phim của trang chủ qua `CF.src` / `CF.overlay`: xoay tới phim, giờ chiếu nằm dưới thẻ đang chọn). Đổi bằng nút *Danh sách / Xoay*; lần đầu vào trang Bắp tự đổi sang Xoay.
+
+**Báo cáo gọn theo thẻ** (`bcData`, `bcInsights`, `vBaoCao`): 4 ô KPI → ô *Bắp tóm tắt* (bán chạy nhất, rạp cần chú ý, giờ đông nhất, suất vắng trong 24 giờ tới – bấm để mở chi tiết) → một bảng mỗi lúc theo thẻ *Phim · Cơ sở · Suất · Thói quen khách · Giờ & kênh · Nhật ký*, có ô tìm và sắp theo *Ghế bán · Doanh thu · Lấp đầy · Vắng nhất*; bảng phim chỉ hiện 12 dòng đầu, có nút xem tất cả. Thẻ *Thói quen khách* (`bcSeatHeat`): phim hay được xem (phần trăm trên tổng ghế đã bán) và sơ đồ 3 × 3 vùng ghế hay được đặt (mỗi phòng chia trước / giữa / sau × trái / giữa / phải, cộng dồn mọi suất), kèm các hàng bán chạy.
+
+**Hộp đặt vé riêng của một phim** (`bookSheet` trong `js/views-home.js`): bấm một phim ở trang chủ (thẻ trên dải phim, nút Đặt vé, poster) mở hộp chỉ của phim đó – chọn rạp → ngày (các ngày tự xuống dòng, không cuộn ngang) → bấm giờ là sang chọn ghế; còn nút *Xem lịch đầy đủ* sang trang Lịch chiếu như trước.
+
+**Kính mờ và phản hồi thao tác:** hộp thoại, thông báo, danh sách thả xuống, bong bóng của Bắp dùng nền kính mờ; bấm bất kỳ nút nào có vòng sáng loang ra tại chỗ bấm; thẻ có vệt sáng đi theo con trỏ; ô đang chọn ở thanh thẻ trượt sang vị trí mới.
+
+Kiểm thử: `node tools/e2e-motion.mjs` (77 bước, không ghi lên máy chủ). Các bài thử nghiệp vụ khác tắt Bắp bằng `sessionStorage cinevin-vin-off = 1`.
+
+**Hiệu năng** (đo bằng `node tools/perf-probe.mjs`: % thời gian luồng chính bận, số lần layout / tính style mỗi giây, khung hình / giây ở từng tình huống): dải phim trang chủ không ghi style khi đứng yên, chỉ dựng các thẻ gần giữa và nghỉ khi khuất màn hình; Bắp chớp mắt bằng hẹn giờ, vùng sáng nhấp nháy bằng một vòng riêng (không vẽ lại bóng toàn màn hình); lúc kéo chỉ đụng DOM khi nơi thả đổi; vệt sáng theo chuột chỉ trên thẻ nhỏ (`.mo-glow`); số ghế trống / sức chứa / thống kê ngày được nhớ trong lúc vẽ một trang (`RENDER_MEMO`). Lớp kính mờ giữ nguyên.
+
 ## Giữ Supabase không bị tạm dừng (GitHub Actions)
 Gói miễn phí của Supabase tự tạm dừng dự án sau khoảng 7 ngày không có truy cập (tên miền `<ref>.supabase.co` biến mất, web báo không kết nối được). Workflow `.github/workflows/keepalive.yml` chạy **mỗi ngày 08:23 giờ Việt Nam** (và khi bấm *Run workflow* ở tab Actions): đọc địa chỉ + publishable key từ `js/config.js` (không cần secret), gọi một truy vấn đọc, một hàm RPC và kiểm tra Auth. Job đỏ nghĩa là dự án đã bị pause: Supabase Dashboard → **Restore project**. GitHub tự tắt lịch nếu repo không có commit trong 60 ngày – khi đó vào tab Actions bấm Enable lại.
 

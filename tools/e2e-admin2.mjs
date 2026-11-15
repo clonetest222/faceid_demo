@@ -12,7 +12,7 @@ const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.se
 const ev = async e => { const r = (await send("Runtime.evaluate", { expression: e, awaitPromise: true, returnByValue: true })).result; if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
 const shot = async n => { const r = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true }); writeFileSync(join("e2e-shots", n + ".png"), Buffer.from(r.result.data, "base64")); };
 const check = (n, c, info = "") => { const l = `${c ? "PASS" : "FAIL"}  ${n}${info ? "  — " + info : ""}`; res.push(l); console.log(l); };
-await send("Runtime.enable"); await send("Page.enable"); await send("Page.navigate", { url: BASE + "#/dangnhap" }); await sleep(5000);
+await send("Runtime.enable"); await send("Page.enable"); await send("Page.addScriptToEvaluateOnNewDocument", { source: "try{sessionStorage.setItem('cinevin-vin-off','1')}catch(e){}" }); await send("Page.navigate", { url: BASE + "#/dangnhap" }); await sleep(5000);
 try {
   await ev("window.confirm=()=>true; localStorage.clear(); 1"); await ev("document.querySelector('[data-act=demo-login][data-u=quanly]').click(); 1"); await sleep(2500);
   // ---------- 1. Báo cáo: toàn chuỗi → phim → cơ sở → phòng/suất → người mua ----------
@@ -46,7 +46,7 @@ try {
   const ymd = await ev("(()=>{const rid=S.view.ns.room;for(let k=14;k<70;k++){const d0=new Date();d0.setHours(0,0,0,0);d0.setDate(d0.getDate()+k);const ok=[0,1,2].every(i=>{const d=new Date(d0);d.setDate(d.getDate()+i);return !S.shows.some(s=>s.roomId===rid&&dayKey(s.start)===dayKey(d))});if(ok)return `${d0.getFullYear()}-${String(d0.getMonth()+1).padStart(2,'0')}-${String(d0.getDate()).padStart(2,'0')}`}return null})()");
   check("Tìm được 3 ngày trống liên tiếp cho phòng đang chọn", !!ymd, ymd);
   await ev(`(()=>{const i=document.querySelector('#ns-day'); i.value='${ymd}'; i.dispatchEvent(new Event('input',{bubbles:true}));})()`); await sleep(900);
-  check("Chọn một ngày chưa có suất nào → lưới chuyển sang ngày đó, ô ngày giữ giá trị", await ev(`S.view.ns.day===dayKey(new Date('${ymd}T00:00:00')) && S.view.sday===S.view.ns.day && document.querySelector('#ns-day').value==='${ymd}'`));
+  check("Chọn một ngày chưa có suất nào → lưới chuyển sang ngày đó, ô ngày giữ giá trị", await ev(`S.view.ns.day===dayKey(new Date('${ymd}T00:00:00')) && bdDay()===S.view.ns.day && document.querySelector('[data-bd-board]').dataset.day===S.view.ns.day && document.querySelector('#ns-day').value==='${ymd}'`));
   await ev("(()=>{const i=document.querySelector('#ns-time'); i.value='10:15'; i.dispatchEvent(new Event('input',{bubbles:true}));})()"); await sleep(900);
   check("Gõ giờ 10:15 → nút Thêm suất bật, suất mới hiện mờ trên lưới", await ev("!document.querySelector('[data-act=add-show]').disabled && /Suất mới/.test(document.body.innerText)"));
   await shot("adm2_04_suat_custom");
@@ -56,7 +56,7 @@ try {
   check("Thêm suất 10:15 vào ngày tự chọn → có trong lịch", added.length === 1 && (await ev("S.shows.length")) === n0 + 1, JSON.stringify(added) + " " + await ev("document.body.innerText.includes('Trùng suất') ? 'báo trùng' : ''"));
   // suất 06:00 (ngoài khung 8h–1h mặc định) → trục giờ tự nới, vẫn thấy trên lưới
   await ev("(()=>{const i=document.querySelector('#ns-time'); i.value='06:00'; i.dispatchEvent(new Event('input',{bubbles:true}));})()"); await sleep(900);
-  check("Gõ 06:00 → trục giờ bắt đầu từ 6:00, suất mới hiện trong lưới (không âm)", await ev("[...document.querySelectorAll('.relative.h-8 span')].some(x=>x.textContent==='6:00') && !!document.querySelector('[data-act=add-show]:not([disabled])') && (()=>{const d=[...document.querySelectorAll('.border-dashed')].find(x=>/Suất mới/.test(x.textContent));return !!d && parseFloat(d.style.left)>=0})()"));
+  check("Gõ 06:00 → trục giờ bắt đầu từ 6:00, suất mới hiện trong lưới (không âm)", await ev("+document.querySelector('[data-bd-board]').dataset.h0===6 && [...document.querySelectorAll('[data-bd-board] .h-7 span')].some(x=>x.textContent==='6h') && !!document.querySelector('[data-act=add-show]:not([disabled])') && (()=>{const d=document.querySelector('[data-bd-draft]');return !!d && /Suất mới/.test(d.textContent) && parseFloat(d.style.left)>=0})()"));
   await ev("document.querySelector('[data-act=add-show]').click(); 1"); await sleep(3500);
   check("Thêm suất 06:00 → có khối suất 06:00 trên lưới ngày đó", await ev("[...document.querySelectorAll('[data-act=show-info]')].some(b=>/06:00/.test(b.textContent))"));
   await shot("adm2_04b_suat_6h");
@@ -72,7 +72,7 @@ try {
   await ev("save(); 1");
   // ---------- 2b. Kho phim: hộp sửa phim có nút Xoá phim (quản lý chuỗi) ----------
   await ev("location.hash='#/phim'; 1"); await sleep(1000);
-  await ev("document.querySelector('[data-act=film-edit]').click(); 1"); await sleep(600);
+  await ev("[...document.querySelectorAll('[data-act=film-edit]')].find(b=>S.shows.some(s=>s.filmId===b.dataset.id&&s.status!=='cancelled'&&new Date(s.start)>Date.now())).click(); 1"); await sleep(600);   // phim CÒN suất sắp chiếu → nút Xoá phải từ chối
   check("Sửa phim → có nút Xoá phim; phim còn suất sắp chiếu thì bấm báo rõ, không xoá", await ev("!!document.querySelector('[data-sheet] [data-act=del]')") && (await ev("(()=>{const n=S.films.length; document.querySelector('[data-sheet] [data-act=del]').click(); return n})()")) === (await ev("S.films.length")) && /suất sắp chiếu|Ngừng chiếu/.test(await ev("document.querySelector('#toast-root, [data-toast], body').innerText")));
   await ev("document.querySelector('#modal-root [data-scrim]')?.click(); 1"); await sleep(300);
   // ---------- 3. Bán tại quầy trực quan ----------

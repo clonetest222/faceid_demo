@@ -12,7 +12,7 @@ const ev = async e => { const r = (await send("Runtime.evaluate", { expression: 
 const shot = async n => { const r = await send("Page.captureScreenshot", { format: "png" }); writeFileSync(join("e2e-shots", n + ".png"), Buffer.from(r.result.data, "base64")); };
 const check = (n, c, info = "") => { const l = `${c ? "PASS" : "FAIL"}  ${n}${info ? "  — " + info : ""}`; res.push(l); console.log(l); };
 const key = async (code, down, ms = 0) => { await send("Input.dispatchKeyEvent", { type: down ? "keyDown" : "keyUp", code, key: code.replace("Key", ""), windowsVirtualKeyCode: code === "KeyW" ? 87 : code === "KeyE" ? 69 : code === "KeyA" ? 65 : code === "ShiftLeft" ? 16 : code === "Escape" ? 27 : 0 }); if (ms) await sleep(ms); };
-await send("Runtime.enable"); await send("Page.enable"); await send("Page.navigate", { url: BASE + "#/lich" }); await sleep(6000);
+await send("Runtime.enable"); await send("Page.enable"); await send("Page.addScriptToEvaluateOnNewDocument", { source: "try{sessionStorage.setItem('cinevin-vin-off','1')}catch(e){}" }); await send("Page.navigate", { url: BASE + "#/lich" }); await sleep(6000);
 await ev("document.documentElement.classList.remove('touch'); 1");   // Edge headless tự báo màn cảm ứng → phần đầu giả làm PC có chuột
 await ev("sessionStorage.setItem('cinevin-promo','1'); document.querySelector('#modal-root [data-m=close]')?.click(); 1");
 try {

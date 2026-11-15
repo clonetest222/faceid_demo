@@ -24,7 +24,7 @@ async function browser(port, name) {
   const ev = async expr => { const r = await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) throw new Error(name + ": " + (r.result.exceptionDetails.exception?.description || "").slice(0, 300)); return r.result?.result?.value; };
   const waitFor = async (expr, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await ev(expr).catch(() => false)) return true; await sleep(300); } return false; };
   const shot = async n => { const r = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true }); writeFileSync(join(OUT, n + ".png"), Buffer.from(r.result.data, "base64")); };
-  await send("Page.navigate", { url: BASE }); await sleep(2500); await ev("localStorage.clear(); location.reload()"); await sleep(3500);
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "try{sessionStorage.setItem('cinevin-vin-off','1')}catch(e){}" }); await send("Page.navigate", { url: BASE }); await sleep(2500); await ev("localStorage.clear(); location.reload()"); await sleep(3500);
   return { ev, waitFor, shot };
 }
 const login = async (P, u, p) => { await P.ev(`location.hash='#/dangnhap'`); await sleep(500); await P.ev(`document.querySelector('#li-user').value='${u}';document.querySelector('#li-pass').value='${p}';document.querySelector('[data-form]').requestSubmit()`); await P.waitFor(`!document.querySelector('[data-form]')`); await sleep(1500); };

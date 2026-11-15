@@ -69,9 +69,12 @@ body[data-menu-open] .drawer-scrim { opacity: 1; pointer-events: auto; }
 .cf-bg-img { position: absolute; inset: -8%; width: 116%; height: 116%; object-fit: cover; filter: blur(28px) brightness(.38) saturate(1.1); opacity: 0; transition: opacity 1s ease; }
 .cf-bg-img.is-on { opacity: 1; }
 .cf-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, rgb(13 13 16 / .55), transparent 30%, transparent 70%, rgb(13 13 16 / .85)); }
+/* dải phim đặt trong một trang (Bán tại quầy): không tràn hết bề ngang, thấp hơn */
+.cf-hero.cf-inline { left: 0; width: 100%; transform: none; height: 480px; min-height: 0; margin-bottom: 12px; border-radius: 16px; }
+.cf-inline .cf-card { height: 270px; top: 156px; } .cf-inline .cf-arrow { top: 156px; } .cf-inline .cf-arrow-l { left: 14px; } .cf-inline .cf-arrow-r { right: 14px; } .cf-inline .cf-overlay { bottom: 14px; gap: 8px; } .cf-inline .cf-cta { max-width: 760px; }
 .cf-stage { position: absolute; inset: 0; perspective: 1500px; perspective-origin: 50% 45%; touch-action: pan-y; user-select: none; cursor: grab; }
 .cf-stage:active { cursor: grabbing; }
-.cf-card { position: absolute; left: 50%; top: 42%; width: 300px; height: 470px; border-radius: 10px; overflow: hidden; background: #1c1c20; box-shadow: 0 40px 80px -24px rgb(0 0 0 / .9); border: 1px solid rgb(255 255 255 / .12); will-change: transform, filter, opacity; cursor: pointer; backface-visibility: hidden; opacity: 0; }
+.cf-card { position: absolute; left: 50%; top: calc((100% - 168px) / 2); height: clamp(300px, calc(100% - 204px), 470px); width: auto; aspect-ratio: 300 / 470; border-radius: 10px; overflow: hidden; background: #1c1c20; box-shadow: 0 40px 80px -24px rgb(0 0 0 / .9); border: 1px solid rgb(255 255 255 / .12); cursor: pointer; backface-visibility: hidden; opacity: 0; }
 .cf-hero.is-ready .cf-card { transition: opacity .25s; }   /* thẻ chỉ hiện sau khi đã đặt đúng vị trí → không trượt từ giữa khi vẽ lại */
 .cf-card img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
 .cf-card .cf-badge-l { position: absolute; left: 12px; top: 12px; } .cf-card .cf-badge-r { position: absolute; right: 12px; top: 12px; }
@@ -88,7 +91,7 @@ body[data-menu-open] .drawer-scrim { opacity: 1; pointer-events: auto; }
 /* đổi phim: chỉ mờ nhẹ 0,2 giây, không trễ từng dòng → chữ và nút không bao giờ biến mất */
 .cf-in { animation: cfin .22s ease-out; }
 @keyframes cfin { from { opacity: .35; } }
-.cf-arrow { position: absolute; top: 42%; z-index: 45; transform: translateY(-50%); display: grid; place-items: center; width: 48px; height: 48px; border-radius: 9999px; color: #fff; background: rgb(255 255 255 / .08); border: 1px solid rgb(255 255 255 / .18); cursor: pointer; backdrop-filter: blur(6px); }
+.cf-arrow { position: absolute; top: calc((100% - 168px) / 2); z-index: 45; transform: translateY(-50%); display: grid; place-items: center; width: 48px; height: 48px; border-radius: 9999px; color: #fff; background: rgb(255 255 255 / .08); border: 1px solid rgb(255 255 255 / .18); cursor: pointer; backdrop-filter: blur(6px); }
 .cf-arrow:hover { background: rgb(255 255 255 / .2); } .cf-arrow-l { left: max(16px, calc(50vw - 640px)); } .cf-arrow-r { right: max(16px, calc(50vw - 640px)); }
 .cf-dots { position: absolute; left: 0; right: 0; bottom: 78px; z-index: 45; display: flex; justify-content: center; gap: 8px; }
 .cf-dots button { width: 8px; height: 8px; border-radius: 9999px; background: rgb(255 255 255 / .35); cursor: pointer; transition: all .3s; }
@@ -149,3 +152,46 @@ html.touch .touch-only { display: flex !important; } html.touch .touch-only-inli
 /* Bảng Thanh toán trong rạp: nút "Tự động chọn ghế đẹp" sáng nhấp nháy khi chưa có ghế */
 .theatre-best-btn { animation: best-glow 1.4s ease-in-out infinite; }
 @keyframes best-glow { 0% { box-shadow: 0 0 0 0 rgb(251 191 36 / .75); } 70% { box-shadow: 0 0 0 14px rgb(251 191 36 / 0); } 100% { box-shadow: 0 0 0 0 rgb(251 191 36 / 0); } }
+
+/* ---------- Bảng kéo thả ở Tổng quan (js/views-board.js) ---------- */
+.bd-lane { background-image: linear-gradient(to right, var(--border-strong) 1px, transparent 1px); background-size: calc(100% / var(--bd-span, 19)) 100%; }
+.bd-lane.bd-off { background-color: var(--background); background-image: repeating-linear-gradient(135deg, transparent 0 8px, rgb(0 0 0 / .04) 8px 16px); }
+[data-bd-board], [data-bd-tray] { user-select: none; -webkit-user-select: none; }
+.bd-show { touch-action: none; }
+.bd-film { cursor: grab; touch-action: manipulation; -webkit-user-drag: none; user-select: none; }
+.bd-film img, .bd-show img { -webkit-user-drag: none; }
+.bd-src { opacity: .35; }
+body.bd-dragging { cursor: grabbing; user-select: none; }
+body.bd-dragging .bd-lane:not(.bd-off) { background-color: color-mix(in srgb, var(--primary) 5%, transparent); }
+body.bd-dragging .bd-show, body.bd-dragging .bd-film, body.bd-dragging .bd-plan { pointer-events: none; }
+.bd-lane.bd-over { outline: 2px solid var(--primary); outline-offset: -2px; }
+.bd-cinema.bd-over { outline: 3px solid var(--primary); outline-offset: 2px; }
+.bd-preview { position: absolute; top: 6px; bottom: 6px; z-index: 6; display: flex; align-items: center; padding: 0 8px; border: 2px dashed var(--primary); border-radius: 10px; background: color-mix(in srgb, var(--primary) 14%, var(--surface)); color: var(--primary); font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; pointer-events: none; font-variant-numeric: tabular-nums; }
+.bd-draft { position: absolute; top: 6px; bottom: 6px; z-index: 5; display: flex; align-items: center; padding: 0 4px; border: 2px dashed var(--primary); border-radius: 10px; background: color-mix(in srgb, var(--primary) 14%, var(--surface)); color: var(--primary); font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; pointer-events: none; }
+.bd-draft.bad { border-color: var(--error); color: var(--error); background: color-mix(in srgb, var(--error) 10%, var(--surface)); }
+.bd-preview.bad { border-color: var(--error); color: var(--error); background: color-mix(in srgb, var(--error) 10%, var(--surface)); }
+.bd-ghost { position: fixed; left: 0; top: 0; z-index: 90; will-change: transform; max-width: 320px; padding: 6px 10px; border-radius: 10px; background: var(--foreground); color: var(--surface); font-size: 12px; font-weight: 600; pointer-events: none; box-shadow: 0 8px 24px rgb(0 0 0 / .3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bd-ghost.bad { background: var(--error); }
+.bd-trash { transition: background .15s, border-color .15s, color .15s; }
+/* đang kéo: thùng rác nổi cố định ở đáy màn hình để luôn với tới, dù lưới phòng dài */
+body.bd-dragging .bd-trash { position: fixed; left: 50%; bottom: 14px; z-index: 85; width: min(460px, 92vw); min-height: 56px; transform: translateX(-50%); border-color: var(--error); color: var(--error); background: var(--surface); box-shadow: 0 10px 30px rgb(0 0 0 / .25); }
+.bd-trash.bd-over { background: color-mix(in srgb, var(--error) 12%, var(--surface)); border-style: solid; }
+.bd-preview { font-size: 11px; padding: 0 4px; }
+
+/* Kéo thả dùng chung (js/views-drag.js): vật kéo, nơi thả, vật đang "cầm" */
+.dnd-src { cursor: grab; touch-action: manipulation; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
+.dnd-src img { -webkit-user-drag: none; }
+body.bd-dragging .dnd-src { pointer-events: none; }
+.dnd-can { outline: 2px dashed color-mix(in srgb, var(--primary) 60%, transparent); outline-offset: 2px; }
+.dnd-can.dnd-over { outline: 3px solid var(--primary); background-color: var(--primary-light); }
+.dnd-can.dnd-over.dnd-bad { outline-color: var(--error); background-color: color-mix(in srgb, var(--error) 8%, var(--surface)); }
+.bd-trash.dnd-over { background: color-mix(in srgb, var(--error) 12%, var(--surface)); border-style: solid; outline: none; }
+.bd-trash.dnd-can { outline: none; }
+.dnd-picked { outline: 3px solid var(--primary); outline-offset: 1px; background-color: var(--primary-light); }
+.dnd-held { position: fixed; left: 50%; bottom: 16px; z-index: 88; display: flex; align-items: center; gap: 10px; max-width: min(560px, 92vw); transform: translateX(-50%); padding: 8px 10px 8px 14px; border-radius: 12px; background: var(--foreground); color: var(--surface); font-size: 13px; box-shadow: 0 10px 30px rgb(0 0 0 / .3); }
+/* dòng nhân viên / ô ngày: nhiều nơi thả sát nhau → chỉ tô nền nhẹ, viền hiện khi con trỏ ở trên */
+.dnd-can[data-drop^="lane:"], .dnd-can[data-drop^="cell:"] { outline: none; background-color: color-mix(in srgb, var(--primary) 5%, transparent); }
+.dnd-can.dnd-over[data-drop^="lane:"], .dnd-can.dnd-over[data-drop^="cell:"] { outline: 2px solid var(--primary); outline-offset: -2px; background-color: var(--primary-light); }
+.dnd-can.dnd-over.dnd-bad[data-drop^="lane:"], .dnd-can.dnd-over.dnd-bad[data-drop^="cell:"] { outline-color: var(--error); }
+/* thùng rác chỉ nổi lên khi vật đang kéo bỏ vào đó được */
+body.bd-dragging .bd-trash[data-drop]:not(.dnd-can) { position: static; width: auto; min-height: 44px; transform: none; border-color: var(--border-strong); color: var(--muted); background: transparent; box-shadow: none; opacity: .45; }

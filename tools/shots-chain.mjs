@@ -15,7 +15,7 @@ const shot = async n => { const r = await Promise.race([send("Page.captureScreen
 const txt = () => ev("document.body.innerText");
 const login = async (u, p) => { await ev("Auth.logout && Auth.logout(); localStorage.removeItem('cinevin-work-cinema'); location.hash='#/dangnhap'"); await sleep(600); await ev(`document.querySelector('#li-user').value='${u}';document.querySelector('#li-pass').value='${p}';document.querySelector('[data-form]').requestSubmit()`); await wait("!!Auth.user && !document.querySelector('[data-form]')"); await sleep(1500); };
 await send("Runtime.enable"); await send("Page.enable");
-await send("Page.navigate", { url: BASE }); await sleep(2500); await ev("localStorage.clear(); location.hash=''; location.reload()"); await sleep(3500);
+await send("Page.addScriptToEvaluateOnNewDocument", { source: "try{sessionStorage.setItem('cinevin-vin-off','1')}catch(e){}" }); await send("Page.navigate", { url: BASE }); await sleep(2500); await ev("localStorage.clear(); location.hash=''; location.reload()"); await sleep(3500);
 try {
   await wait("Remote.v4");
   // ---- khách: rạp mặc định, đổi rạp, theo phim
@@ -38,6 +38,8 @@ try {
   await shot("chain_03_ghe_3d");
   await ev("A['cancel-draft']()"); await sleep(600);
   await ev("document.querySelector('[data-act=\"lich-mode\"][data-v=\"phim\"]').click()"); await sleep(800);
+  // chọn phim đang chiếu ở nhiều tỉnh nhất (phim mặc định có thể là phim quản lý vừa xếp thử ở một rạp)
+  await ev("(()=>{const n=f=>new Set(S.shows.filter(s=>s.filmId===f.id&&s.status!=='cancelled'&&new Date(s.start)>new Date()).map(s=>cinemaOf(s).city)).size;const f=[...S.films].sort((a,b)=>n(b)-n(a))[0];A['lich-film']({dataset:{v:f.id}});return f.id})()"); await sleep(700);
   check("Theo phim: chọn phim → tỉnh → từng rạp có suất", await ev("document.querySelectorAll('[data-act=\"lich-city\"]').length") >= 3 && await ev("document.querySelectorAll('[data-act=\"cinema-set\"]').length") >= 1);
   await ev("[...document.querySelectorAll('[data-act=\"lich-city\"]')].find(b=>b.dataset.v==='Nghệ An').click()"); await sleep(600);
   check("Nghệ An hiện cả 2 cơ sở ở TP Vinh", await ev("document.querySelectorAll('[data-act=\"cinema-set\"]').length") === 2 && /Hưng Dũng/.test(await txt()));
@@ -116,7 +118,7 @@ try {
   check("Tìm tài khoản 'kythuat' → còn đúng 1 dòng", await ev("document.querySelectorAll('[data-act=\"acc-edit\"]').length") === 1);
   await ev("(()=>{const i=document.querySelector('#user-q'); i.value=''; i.dispatchEvent(new Event('input',{bubbles:true}));return 1})()"); await sleep(300);
   await ev("location.hash='#/baocao'"); await sleep(1200);
-  check("Báo cáo: theo phim, giờ cao điểm, VIP, theo cơ sở, nhật ký có bộ lọc", /Doanh thu theo phim/.test(await txt()) && /Giờ cao điểm/.test(await txt()) && /Theo cơ sở/.test(await txt()) && await ev("!!document.querySelector('#log-type')") && await ev("document.querySelectorAll('[data-act=\"bc-day\"]').length") === 3);
+  check("Báo cáo gọn theo thẻ: Phim · Cơ sở · Suất · Giờ & kênh · Nhật ký (mỗi lúc một bảng), có ô tóm tắt, giờ cao điểm, VIP, nhật ký có bộ lọc", await ev("document.querySelectorAll('[data-bc-tabs] [data-act=\"bc-tab\"]').length") === 6 && await ev("!!document.querySelector('[data-bc-insights]') && document.querySelectorAll('[data-bc-body]').length===1 && document.querySelectorAll('[data-act=\"bc-film\"]').length>0") && await ev("(()=>{const tab=v=>{[...document.querySelectorAll('[data-bc-tabs] [data-act=\"bc-tab\"]')].find(b=>b.dataset.v===v).click(); return document.querySelector('main').innerText}; const g=tab('gio'), c=tab('coso'), n=tab('nhatky'), ok=/Giờ cao điểm/.test(g)&&/Ghế VIP/.test(g)&&/Doanh thu theo kênh/.test(g)&&document.querySelectorAll('[data-act=\"bc-cinema\"]').length>=0&&/Cơ sở/.test(c)&&!!document.querySelector('#log-type'); tab('phim'); return ok})()") && await ev("document.querySelectorAll('[data-act=\"bc-day\"]').length") === 3);
   await shot("chain_13_bao_cao");
   await ev("[...document.querySelectorAll('[data-act=\"bc-day\"]')].find(b=>b.dataset.v==='tomorrow').click()"); await sleep(600);
   check("Lọc Ngày mai → KPI đổi theo phạm vi", await ev("S.view.bcDay==='tomorrow'"));

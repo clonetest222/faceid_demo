@@ -347,8 +347,12 @@ function checkOrder(sh, assigns) {
 
 /* ---------- ghế & giữ chỗ ---------- */
 function seatState(showId, sid) { const s = S.seats[showId]?.[sid]; if (!s) return null; if (s.st === "held" && new Date(s.until) < new Date()) { delete S.seats[showId][sid]; return null; } return s; }
-function freeSeats(s) { const r = room(s.roomId); let n = 0; for (let i = 0; i < r.rows; i++) for (let j = 0; j < r.cols; j++) { const sid = seatId(i, j); if (!isBlocked(r, sid) && !seatState(s.id, sid)) n++; } return n; }
-const capacity = s => { const r = room(s.roomId); return r.rows * r.cols - (r.blocked || []).filter(sid => { const i = sid.charCodeAt(0) - 65, j = +sid.slice(1) - 1; return i < r.rows && j < r.cols; }).length; };
+/** Chỉ có giá trị trong lúc vẽ một trang (app.js đặt rồi xoá): nhớ kết quả tính theo suất để không đếm lại hàng trăm ghế nhiều lần */
+let RENDER_MEMO = null;
+const showDayKey = s => { const m = RENDER_MEMO; if (!m) return dayKey(s.start); let v = m.dk.get(s.id); if (v === undefined) m.dk.set(s.id, v = dayKey(s.start)); return v; };
+function freeSeats(s) { const m = RENDER_MEMO; if (m) { const v = m.free.get(s.id); if (v !== undefined) return v; } const n = freeSeatsNow(s); if (m) m.free.set(s.id, n); return n; }
+function freeSeatsNow(s) { const r = room(s.roomId); let n = 0; for (let i = 0; i < r.rows; i++) for (let j = 0; j < r.cols; j++) { const sid = seatId(i, j); if (!isBlocked(r, sid) && !seatState(s.id, sid)) n++; } return n; }
+const capacity = s => { const m = RENDER_MEMO; if (m) { const v = m.cap.get(s.roomId); if (v !== undefined) return v; } const r = room(s.roomId), n = r.rows * r.cols - (r.blocked || []).filter(sid => { const i = sid.charCodeAt(0) - 65, j = +sid.slice(1) - 1; return i < r.rows && j < r.cols; }).length; if (m) m.cap.set(s.roomId, n); return n; };
 const soldCount = s => Object.values(S.seats[s.id] || {}).filter(x => x.st === "sold").length;
 function releaseDraft(msg) { const d = S.draft; if (!d) return; if (ON()) Remote.rpc("release_hold", { p_hold: d.id }).catch(() => {}); d.seats.forEach(sid => { const s = S.seats[d.showId]?.[sid]; if (s && s.st === "held" && s.by === d.id) delete S.seats[d.showId][sid]; }); S.draft = null; if (msg) toast(msg); }
 setInterval(() => {

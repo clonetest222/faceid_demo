@@ -23,14 +23,14 @@ const A = await browser(9451, "rtA"), B = await browser(9452, "rtB");
 const ymd = (() => { const d = new Date(Date.now() + 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
 try {
   // ---- B: khách có hồ sơ mở lịch chiếu trước, không tải lại nữa
-  await B.send("Page.navigate", { url: BASE + "#/dangnhap" }); await sleep(5000);
-  await B.ev("localStorage.clear(); sessionStorage.setItem('cinevin-promo','1'); document.querySelector('[data-act=demo-login][data-u=khach]').click(); 1"); await sleep(3000);
+  await B.send("Page.addScriptToEvaluateOnNewDocument", { source: "try{sessionStorage.setItem('cinevin-vin-off','1')}catch(e){}" }); await B.send("Page.navigate", { url: BASE + "#/dangnhap" }); await sleep(2500); for (let i = 0; i < 50 && !(await B.ev("!!document.querySelector('[data-act=demo-login][data-u=khach]')")); i++) await sleep(500);   // chờ trang đăng nhập tải xong
+  await B.ev("localStorage.clear(); sessionStorage.setItem('cinevin-promo','1'); document.querySelector('[data-act=demo-login][data-u=khach]').click(); 1"); await sleep(2000); for (let i = 0; i < 40 && !(await B.ev("!!Auth.user && ON()")); i++) await sleep(500);   // chờ đăng nhập + kết nối xong
   await B.ev("location.hash='#/lich'; 1"); await sleep(1500);
   check("B: khách Nguyễn Văn An (có hồ sơ) đang mở Lịch chiếu, trực tuyến", await B.ev("Auth.user && Auth.user.role==='khach' && ON() && location.hash==='#/lich'"), await B.ev("Auth.user.name + ' · điểm ' + Auth.user.points"));
   const hadFilm = await B.ev("!!film('test1')");
   // ---- A: quản lý chuỗi
-  await A.send("Page.navigate", { url: BASE + "#/dangnhap" }); await sleep(5000);
-  await A.ev("window.confirm=()=>true; localStorage.clear(); document.querySelector('[data-act=demo-login][data-u=quanly]').click(); 1"); await sleep(3000);
+  await A.send("Page.addScriptToEvaluateOnNewDocument", { source: "try{sessionStorage.setItem('cinevin-vin-off','1')}catch(e){}" }); await A.send("Page.navigate", { url: BASE + "#/dangnhap" }); await sleep(2500); for (let i = 0; i < 50 && !(await A.ev("!!document.querySelector('[data-act=demo-login][data-u=quanly]')")); i++) await sleep(500);   // chờ trang đăng nhập tải xong
+  await A.ev("window.confirm=()=>true; localStorage.clear(); document.querySelector('[data-act=demo-login][data-u=quanly]').click(); 1"); await sleep(2000); for (let i = 0; i < 40 && !(await A.ev("!!Auth.user && isChainManager() && ON() && !!Remote.v8")); i++) await sleep(500);   // chờ đăng nhập + kết nối xong
   check("A: quản lý chuỗi trực tuyến, máy chủ có 008/022", await A.ev("isChainManager() && ON() && !!Remote.v8"));
   await A.ev("const _t=toast; window.__toasts=[]; window.toast=(m,k)=>{__toasts.push((k||'')+': '+m); _t(m,k)}; 1");   // ghi lại thông báo để chẩn đoán
   // 1. phim test1 cho toàn bộ cơ sở (hộp Thêm phim)
