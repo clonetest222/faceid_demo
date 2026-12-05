@@ -270,12 +270,15 @@ const SEAT_COLORS = {
   gray: { seat: "bg-surface border-border-strong text-foreground hover:bg-button-hover", tool: "border-border-strong bg-surface", dot: "border-border-strong bg-surface" },
   amber: { seat: "bg-surface border-warning/60 text-foreground hover:bg-warning-bg", tool: "border-warning/60 bg-warning-bg text-warning", dot: "border-warning/60 bg-surface" },
   rose: { seat: "bg-surface border-[var(--primary)]/50 text-foreground hover:bg-primary-light", tool: "border-[var(--primary)]/50 bg-primary-light text-primary", dot: "border-[var(--primary)]/50 bg-surface" },
-  sky: { seat: "bg-surface border-sky-400 text-foreground hover:bg-sky-50", tool: "border-sky-400 bg-sky-50 text-sky-700", dot: "border-sky-400 bg-surface" },
-  violet: { seat: "bg-surface border-violet-400 text-foreground hover:bg-violet-50", tool: "border-violet-400 bg-violet-50 text-violet-700", dot: "border-violet-400 bg-surface" },
+  sky: { seat: "bg-surface border-sky-400 text-foreground hover:bg-sky-50 dark:hover:bg-sky-950", tool: "border-sky-400 bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300", dot: "border-sky-400 bg-surface" },
+  violet: { seat: "bg-surface border-violet-400 text-foreground hover:bg-violet-50 dark:hover:bg-violet-950", tool: "border-violet-400 bg-violet-50 text-violet-700 dark:bg-violet-950 dark:text-violet-300", dot: "border-violet-400 bg-surface" },
   green: { seat: "bg-surface border-success/60 text-foreground hover:bg-success-bg", tool: "border-success/60 bg-success-bg text-success", dot: "border-success/60 bg-surface" },
-  orange: { seat: "bg-surface border-orange-400 text-foreground hover:bg-orange-50", tool: "border-orange-400 bg-orange-50 text-orange-700", dot: "border-orange-400 bg-surface" },
+  orange: { seat: "bg-surface border-orange-400 text-foreground hover:bg-orange-50 dark:hover:bg-orange-950", tool: "border-orange-400 bg-orange-50 text-orange-700 dark:bg-orange-950 dark:text-orange-300", dot: "border-orange-400 bg-surface" },
 };
 const seatColor = (t, part) => (SEAT_COLORS[t.color] || SEAT_COLORS.gray)[part];
+/** Màu ghế trong phòng 3D theo màu loại ghế quản lý đặt (tông nhung tối để giữ không khí rạp; "gray" = nhung đỏ mặc định). */
+const SEAT_HEX_3D = { gray: "#7a1f24", amber: "#8a5a16", rose: "#8c2460", sky: "#1f5f8f", violet: "#5b3a8f", green: "#2f6b4a", orange: "#9a4a14" };
+const seat3dHex = t => SEAT_HEX_3D[t && t.color] || SEAT_HEX_3D.gray;
 const SEAT_ICONS = ["crown", "heart", "sofa", "armchair", "users", "star", "gem", "sparkles", "baby", "accessibility", "wrench", "ban"];
 /** Loại ghế của một ghế: sơ đồ theo ghế (011) → mảng 009 → hàng VIP (006) → thường. Loại đã xoá → thường. */
 function seatKind(r, sid) {

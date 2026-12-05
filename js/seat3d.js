@@ -226,7 +226,7 @@ const Seat3D = (() => {
   function colorize() {
     const T = window.THREE, c = new T.Color(), o = st.opts, sel = new Set(o.selected || []);
     st.t.seats.forEach((s, k) => { const state = sel.has(s.id) ? "selected" : (o.stateOf ? o.stateOf(s.id) : "free"), kind = o.kindOf ? o.kindOf(s.id) : "std";
-      c.setHex(state === "selected" ? COLORS.selected : state === "free" ? (kind === "vip" ? COLORS.vip : kind === "couple" ? COLORS.couple : kind === "blocked" ? COLORS.blocked : COLORS.up) : (COLORS[state] || COLORS.up));
+      if (state === "free" && kind !== "blocked" && o.colorOf) c.set(o.colorOf(s.id)); else c.setHex(state === "selected" ? COLORS.selected : state === "free" ? (kind === "vip" ? COLORS.vip : kind === "couple" ? COLORS.couple : kind === "blocked" ? COLORS.blocked : COLORS.up) : (COLORS[state] || COLORS.up));
       st.inst.up.setColorAt(k, c); });
     st.inst.up.instanceColor.needsUpdate = true; st.dirty = true;
   }

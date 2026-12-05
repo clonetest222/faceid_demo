@@ -16,14 +16,15 @@ function customerShell(active, body, { bottomNav = true, footer = false, dark = 
         <span class="hidden text-right sm:block"><span class="block text-sm font-medium leading-tight">${esc(S.user.linked ? S.user.name : u.name)}</span><span class="block text-xs text-muted">${u.guest ? "Khách vãng lai · " + esc(u.email || "") : "Khách · " + (S.user.linked ? "đã liên kết VNeID" : "chưa liên kết VNeID")}</span></span>
         ${avatar(S.user.linked ? S.user.name : u.name)}
       </a>`
-    : `<div class="ml-auto flex items-center gap-2"><a href="#/dangky" class="${B.ghost} hidden min-h-9 px-3 sm:inline-flex">Tạo tài khoản</a><a href="#/dangnhap" class="${B.primary} min-h-9 px-4">${ic("log-in")}Đăng nhập</a></div>`;
+    : `<div class="ml-auto flex items-center gap-2"><a href="#/dangky" class="${B.ghost} min-h-9 whitespace-nowrap px-3 max-sm:hidden">Tạo tài khoản</a><a href="#/dangnhap" class="${B.primary} min-h-9 whitespace-nowrap px-4">${ic("log-in")}Đăng nhập</a></div>`;
   return `
-  <header class="glass-bar sticky top-0 z-30 border-b border-border/60 ${dark ? "hdr-dark" : ""}">
+  <header class="glass-bar hdr-dark sticky top-0 z-30 border-b border-border/60">
     <div class="mx-auto flex h-16 max-w-[1200px] items-center gap-6 px-4 sm:px-6">
       <a href="#/home" aria-label="CineVin – trang chủ">${LOGO}</a>
       ${cinemaButton("hidden max-w-[260px] md:flex")}
       <nav class="hidden items-center gap-1 md:flex" aria-label="Điều hướng chính">${nav.filter(n => n[0] !== "taikhoan" && n[0] !== "dangnhap").map(([k, l]) => `<a href="#/${k}" ${k === active ? 'aria-current="page"' : ""} class="flex h-10 items-center rounded-xl px-3 text-sm ${k === active ? "bg-secondary font-medium text-foreground" : "text-foreground/70 hover:bg-item-hover hover:text-foreground"}">${l}</a>`).join("")}</nav>
       ${who}
+      ${Theme.button("-ml-4 sm:-ml-3")}
     </div>
   </header>
   <main class="mx-auto max-w-[1200px] p-4 sm:p-6 ${bottomNav ? "pb-24 md:pb-6" : ""} ${dark ? "pt-0 sm:pt-0" : ""}">${body}</main>
@@ -88,14 +89,14 @@ function vLich() {
         : `<p class="mb-3 text-sm text-muted">${films.length} phim · ${films.reduce((n, x) => n + x[1].length, 0)} suất tại <b class="text-foreground">${esc(c.name)}</b> ${dayLabel(cur).toLowerCase()} · ${esc(c.address)}</p><div class="grid gap-3">${films.map(([f, ss]) => filmRow(f, ss)).join("")}</div>`;
     }
     const soon = typeof comingSoon === "function" ? comingSoon().filter(matchFilm).slice(0, 10) : [];
-    const soonBlock = soon.length && !lq ? `<section class="mt-8">${h2("Sắp chiếu", `<button type="button" data-act="soon-all" class="cursor-pointer text-sm text-muted hover:text-foreground">Xem tất cả</button>`)}${hscroll(soon.map(f => `<button type="button" data-act="film-detail" data-v="${f.id}" class="w-[120px] shrink-0 cursor-pointer text-left"><span class="relative block aspect-[2/3] overflow-hidden rounded-xl bg-secondary">${poster(f, "size-full")}<span class="absolute bottom-1.5 left-1.5 rounded-md bg-foreground/80 px-1.5 py-0.5 text-[10px] font-medium text-surface">${f.release ? "Khởi chiếu " + ddmm(new Date(f.release)) : "Sắp chiếu"}</span></span><span class="mt-1.5 block h-[34px] line-clamp-2 text-xs font-medium leading-snug">${esc(f.title)}</span></button>`).join(""), "strip-posters")}</section>` : "";
+    const soonBlock = soon.length && !lq ? `<section class="mt-8">${h2("Sắp chiếu", `<button type="button" data-act="soon-all" class="cursor-pointer text-sm text-muted hover:text-foreground">Xem tất cả</button>`)}${hscroll(soon.map(f => `<button type="button" data-act="film-detail" data-v="${f.id}" class="w-[120px] shrink-0 cursor-pointer text-left"><span class="relative block aspect-[2/3] overflow-hidden rounded-xl bg-secondary">${poster(f, "size-full")}<span class="absolute bottom-1.5 left-1.5 rounded-md bg-[var(--ink)]/80 px-1.5 py-0.5 text-[10px] font-medium text-white">${f.release ? "Khởi chiếu " + ddmm(new Date(f.release)) : "Sắp chiếu"}</span></span><span class="mt-1.5 block h-[34px] line-clamp-2 text-xs font-medium leading-snug">${esc(f.title)}</span></button>`).join(""), "strip-posters")}</section>` : "";
     body = head + bar(left) + list + soonBlock;
   } else {
     // Theo phim: chọn phim → ngày → tỉnh/thành → từng rạp (kể cả nhiều cơ sở cùng thành phố) → suất
     const filmsQ = S.films.filter(matchFilm).filter(f => S.shows.some(s => s.filmId === f.id && s.status !== "cancelled" && new Date(s.start) > now)), fid = filmsQ.some(f => f.id === S.view.lichFilm) ? S.view.lichFilm : (filmsQ[0] || S.films[0]).id, f = film(fid), m = typeof fmeta === "function" ? fmeta(f) : {};
     const filmRowHtml = `<div class="mb-4 grid gap-3">${searchBox("lich-q", "Tìm phim theo tên, thể loại, nhãn tuổi…", S.view.lichQ, "w-full sm:max-w-[380px]")}${hscroll(filmsQ.map(x => `<button type="button" data-act="lich-film" data-v="${x.id}" aria-pressed="${x.id === fid}" class="group w-[104px] shrink-0 cursor-pointer text-left"><span class="relative block aspect-[2/3] overflow-hidden rounded-xl bg-secondary transition-all ${x.id === fid ? "ring-2 ring-inset ring-primary" : "opacity-80 group-hover:opacity-100"}">${poster(x, "size-full")}<span class="absolute left-1.5 top-1.5">${rate(x.rating)}</span></span><span class="mt-1.5 block h-[34px] line-clamp-2 text-xs leading-snug ${x.id === fid ? "font-semibold" : "text-foreground/80"}">${esc(x.title)}</span></button>`).join(""), "strip-posters")}</div>`;
-    const banner2 = `<section class="relative mb-5 overflow-hidden rounded-2xl bg-foreground text-surface">${m.backdrop ? `<img src="${m.backdrop}" alt="" class="absolute inset-0 size-full object-cover opacity-35 blur-sm" loading="lazy">` : ""}
-      <div class="relative flex gap-4 p-4 sm:gap-5 sm:p-5">${poster(f, "h-[120px] w-20 shrink-0 shadow-modal sm:h-[150px] sm:w-[100px]")}<div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-2">${rate(f.rating)}${m.hot ? badge("Hot", "bg-primary text-primary-foreground") : ""}</div><h2 class="mt-1.5 text-xl font-bold leading-tight sm:text-2xl">${esc(f.title)}</h2><p class="mt-1 text-sm text-surface/70">${esc(f.genre)} · ${f.dur} phút · ${esc(RATING_TXT[f.rating] || "")}</p>${m.desc ? `<p class="mt-2 hidden max-w-prose text-pretty text-sm text-surface/80 sm:line-clamp-2">${esc(m.desc)}</p>` : ""}<div class="mt-3 flex gap-2"><button type="button" class="${BTN} min-h-9 border border-white/30 bg-white/10 text-surface hover:bg-white/20" data-act="film-detail" data-v="${f.id}">${ic("info")}Chi tiết</button></div></div></div></section>`;
+    const banner2 = `<section class="relative mb-5 overflow-hidden rounded-2xl bg-[var(--ink)] text-white">${m.backdrop ? `<img src="${m.backdrop}" alt="" class="absolute inset-0 size-full object-cover opacity-35 blur-sm" loading="lazy">` : ""}
+      <div class="relative flex gap-4 p-4 sm:gap-5 sm:p-5">${poster(f, "h-[120px] w-20 shrink-0 shadow-modal sm:h-[150px] sm:w-[100px]")}<div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-2">${rate(f.rating)}${m.hot ? badge("Hot", "bg-primary text-primary-foreground") : ""}</div><h2 class="mt-1.5 text-xl font-bold leading-tight sm:text-2xl">${esc(f.title)}</h2><p class="mt-1 text-sm text-white/70">${esc(f.genre)} · ${f.dur} phút · ${esc(RATING_TXT[f.rating] || "")}</p>${m.desc ? `<p class="mt-2 hidden max-w-prose text-pretty text-sm text-white/80 sm:line-clamp-2">${esc(m.desc)}</p>` : ""}<div class="mt-3 flex gap-2"><button type="button" class="${BTN} min-h-9 border border-white/30 bg-white/10 text-white hover:bg-white/20" data-act="film-detail" data-v="${f.id}">${ic("info")}Chi tiết</button></div></div></div></section>`;
     const ss = S.shows.filter(s => s.status !== "cancelled" && s.filmId === fid && dayKey(s.start) === cur);
     const cityList = cities().filter(ct => ss.some(s => cinemaOf(s).city === ct));
     const city = cityList.includes(S.view.lichCity) ? S.view.lichCity : (cityList.includes(c.city) ? c.city : cityList[0]);
@@ -141,19 +142,22 @@ function seatMap(sh, selected, act, opts = {}) {
       const cls = blk ? "bg-background text-muted/40 border-border border-dashed cursor-not-allowed" : own ? "bg-success-bg text-success border-success/50" : pick ? "bg-primary text-primary-foreground border-primary" : sold ? "bg-secondary text-muted/60 border-secondary" : held ? "bg-background text-muted border-dashed border-muted/50" : seatColor(ty, "seat");
       const lastCol = j + n - 1, aisle = aisles.has(lastCol) ? '<span class="w-3"></span>' : "";
       // luôn hiện tên ghế (A1, B12…) như app CGV; ghế VIP phân biệt bằng màu + vương miện nhỏ ở góc
-      const rateDot = !blk && !own && !sold && !held && !pick && typeof Seat3D !== "undefined" ? (() => { const q = Seat3D.rate(r, sid, Seat3D.PRIO[S.view.seatPriority] ? S.view.seatPriority : "balanced"); return q ? `<i class="seat-rate seat-rate-${q.level}" title="${q.text}"></i>` : ""; })() : "";
-      const inner = (blk ? ic(ty.icon || "ban", "size-3") : own ? ic("check", "size-3.5") : sold ? ic("x", "size-3") : n > 1 ? `<span class="flex items-center gap-1 text-[10px]">${ty.icon && !pick ? ic(ty.icon, "size-3") : ""}${label}</span>` : `<span class="text-[10px] font-medium leading-none">${sid}</span>${special && ty.icon && !pick ? `<span class="absolute right-0.5 top-0.5 opacity-70">${ic(ty.icon, "size-2.5")}</span>` : ""}`) + rateDot;
+      // góc nhìn + giá vé người lớn của ghế (ghế nhiều chỗ = cả nhóm) – cả hai hiện trong thẻ nổi khi rê / focus
+      const q = !blk && typeof Seat3D !== "undefined" ? Seat3D.rate(r, sid, Seat3D.PRIO[S.view.seatPriority] ? S.view.seatPriority : "balanced") : null;
+      const price = blk ? null : members.reduce((a, m) => a + seatPrice(sh, m), 0);
+      const stTxt = blk ? "Không bán – đang bảo trì" : own ? "Ghế của bạn (đã mua)" : sold ? "Đã bán" : held ? "Người khác đang giữ" : pick ? "Bạn đang chọn" : "";
+      const tip = `data-tip="${label}" data-tip-type="${esc(ty.name)}${n > 1 ? ` · ${n} chỗ` : ""}" data-tip-icon="${esc(ty.icon || "armchair")}" data-tip-price="${price != null && !sold && !own ? vnd(price) : ""}" data-tip-rtext="${q ? esc(q.text) + " · " + q.score100 + "/100" : ""}" data-tip-state="${stTxt}"`;
+      const inner = (blk ? ic(ty.icon || "ban", "size-3") : own ? ic("check", "size-3.5") : sold ? ic("x", "size-3") : held ? ic("hourglass", "size-3") : n > 1 ? `<span class="flex items-center gap-1 text-[10px]">${ty.icon && !pick ? ic(ty.icon, "size-3") : ""}${label}</span>` : `<span class="text-[10px] font-medium leading-none">${sid}</span>${special && ty.icon && !pick ? `<span class="absolute right-0.5 top-0.5 opacity-70">${ic(ty.icon, "size-2.5")}</span>` : ""}`);
       // ghế không bán (bảo trì…): không disabled để bấm vào vẫn nhận được thông báo
-      h += `<button type="button" data-act="${blk ? "seat-blocked" : look ? "seat-info" : act}" data-seat="${sid}" ${n > 1 ? `data-group="${members.join(",")}"` : ""} ${!blk && (sold || held || own) && !look ? "disabled" : ""} aria-pressed="${pick}" ${blk ? 'aria-disabled="true"' : ""} ${n > 1 ? `style="width:calc(${n} * var(--seat) + ${n - 1} * var(--gap))"` : ""} title="Ghế ${label} · ${esc(ty.name)}${n > 1 ? ` (${n} chỗ, chọn là lấy cả ${n} ghế)` : ""}${blk ? " – không chọn được" : ""}" aria-label="Ghế ${label}${special ? " " + esc(ty.name) : ""}${n > 1 ? `, ${n} chỗ` : ""}${blk ? ", không bán – không chọn được" : own ? ", ghế của bạn (đã mua)" : sold ? ", đã bán" : held ? ", người khác đang giữ" : ""}${look ? " – bấm để xem" : ""}" class="relative grid size-9 cursor-pointer place-items-center rounded-md border text-xs tabular-nums disabled:cursor-not-allowed ${cls} ${look ? "hover:ring-2 hover:ring-focus" : ""}">${inner}</button>${aisle}`;
+      h += `<button type="button" data-act="${blk ? "seat-blocked" : look ? "seat-info" : act}" data-seat="${sid}" ${n > 1 ? `data-group="${members.join(",")}"` : ""} ${!blk && (sold || held || own) && !look ? "disabled" : ""} aria-pressed="${pick}" ${blk ? 'aria-disabled="true"' : ""} ${n > 1 ? `style="width:calc(${n} * var(--seat) + ${n - 1} * var(--gap))"` : ""} ${tip} aria-label="Ghế ${label}${special ? " " + esc(ty.name) : ""}${n > 1 ? `, ${n} chỗ` : ""}${price != null && !sold && !own ? ", " + vnd(price) : ""}${q && !sold && !own && !held ? ", góc nhìn " + esc(q.text).toLowerCase() : ""}${blk ? ", không bán – không chọn được" : own ? ", ghế của bạn (đã mua)" : sold ? ", đã bán" : held ? ", người khác đang giữ" : ""}${look ? " – bấm để xem" : ""}" class="relative grid size-9 cursor-pointer place-items-center rounded-md border text-xs tabular-nums disabled:cursor-not-allowed ${cls} ${look ? "hover:ring-2 hover:ring-focus" : ""}">${inner}</button>${aisle}`;
       j = lastCol;
     }
     h += `</div>`;
   }
   return h + `</div></div><div class="mt-2 flex items-center justify-center gap-1 text-xs text-muted"><button type="button" class="${B.icon} size-8" data-act="seat-zoom" data-v="out" aria-label="Thu nhỏ">${ic("minus")}</button><button type="button" class="min-w-[52px] cursor-pointer rounded-lg px-2 py-1 tabular-nums hover:bg-item-hover" data-act="seat-zoom" data-v="fit" title="Vừa khung"><span data-seat-zoom-pct>100%</span></button><button type="button" class="${B.icon} size-8" data-act="seat-zoom" data-v="in" aria-label="Phóng to">${ic("plus")}</button><span class="ml-2 hidden sm:inline">Lăn chuột giữ Ctrl để phóng · giữ chuột kéo để rê sang ghế khuất</span><span class="ml-2 sm:hidden">Chụm hai ngón để phóng</span></div><div class="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs text-muted sm:flex sm:flex-wrap sm:justify-center sm:gap-x-5">
-    ${priceLegend(sh).types.filter(t => t.sellable).map(t => `<span class="flex items-center gap-1.5"><i class="grid size-4 place-items-center rounded border ${seatColor(t, "dot")}">${t.icon ? ic(t.icon, "size-2.5") : ""}</i>${esc(t.name)}${t.unitSize > 1 ? ` (${t.unitSize} ghế)` : t.persons > 1 ? ` (${t.persons} người)` : ""} ${vnd(t.price)}</span>`).join("")}
+    ${priceLegend(sh).types.filter(t => t.sellable).map(t => `<span class="flex items-center gap-1.5"><i class="grid size-4 place-items-center rounded border ${seatColor(t, "dot")}">${t.icon ? ic(t.icon, "size-2.5") : ""}</i>${esc(t.name)}${t.unitSize > 1 ? ` (${t.unitSize} ghế)` : t.persons > 1 ? ` (${t.persons} người)` : ""}</span>`).join("")}
     <span class="flex items-center gap-1.5"><i class="size-4 rounded bg-primary"></i>Bạn chọn</span>
-    <span class="flex items-center gap-1.5"><i class="seat-rate seat-rate-great !static"></i>Nhìn rất tốt</span><span class="flex items-center gap-1.5"><i class="seat-rate seat-rate-good !static"></i>Tốt</span><span class="flex items-center gap-1.5"><i class="seat-rate seat-rate-less !static"></i>Kém</span>
-    <span class="flex items-center gap-1.5"><i class="size-4 rounded bg-secondary"></i>Đã bán</span>
+    <span class="flex items-center gap-1.5"><i class="size-4 rounded bg-secondary"></i>Đã bán</span><span class="flex items-center gap-1.5"><i class="grid size-4 place-items-center rounded border border-dashed border-muted/50 bg-background text-muted">${ic("hourglass", "size-2.5")}</i>Người khác đang giữ</span>
     ${priceLegend(sh).types.filter(t => !t.sellable).map(t => `<span class="flex items-center gap-1.5"><i class="size-4 rounded border border-dashed border-border bg-background"></i>${esc(t.name)} (${t.n})</span>`).join("")}
     ${mine.size ? `<span class="flex items-center gap-1.5"><i class="size-4 rounded border border-success/50 bg-success-bg"></i>Ghế của bạn</span>` : ""}</div>
     ${opts.inspect ? `<p class="mt-3 text-center text-xs text-muted">Bấm ghế đã bán hoặc đang giữ để xem vé, người mua, đã vào phòng chưa.</p>` : ""}</div>`;
@@ -182,7 +186,7 @@ function vGhe() {
   // phòng chiếu 3D (three.js, nghiệp vụ rạp ảo): sơ đồ 2D | phòng 3D; ở 2D vẫn có khung "góc nhìn từ ghế" bên phải (dưới sơ đồ trên điện thoại)
   const r = room(sh.roomId), view = S.view.seatView === "3d" ? "3d" : "2d", s3mode = ["overview", "arrive"].includes(S.view.seat3dMode) ? S.view.seat3dMode : "seat", prio = Seat3D.PRIO[S.view.seatPriority] ? S.view.seatPriority : "balanced";
   const focus = d.seats[d.seats.length - 1], rt = focus ? Seat3D.rate(r, focus, prio) : null;
-  const LV = { great: ["Rất tốt", "bg-success-bg text-success"], good: ["Tốt", "bg-[#dbeafe] text-[#1d4ed8]"], less: ["Kém", "bg-warning-bg text-warning"] };
+  const LV = { great: ["Rất tốt", "bg-success-bg text-success"], good: ["Tốt", "bg-[#dbeafe] text-[#1d4ed8] dark:bg-[#172554] dark:text-[#93c5fd]"], less: ["Kém", "bg-warning-bg text-warning"] };
   const lvBadge = l => `<span class="rounded-md px-2 py-0.5 text-xs font-medium ${LV[l][1]}">${LV[l][0]}</span>`;
   const viewHead = `<div class="mb-3 flex flex-wrap items-center justify-between gap-2"><p class="text-sm text-muted">${esc(r.name)} · ${r.rows} hàng × ${r.cols} ghế</p>${seg([["2d", "Sơ đồ 2D", "layout-grid"], ["3d", "Phòng 3D", "box"]], view, "seat-view")}</div>`;
   const modeSeg = seg([["seat", "Từ ghế", "eye"], ["overview", "Đứng dậy", "person-standing"], ["arrive", "Đi tới ghế", "footprints"]], s3mode, "seat3d-mode");
@@ -198,7 +202,7 @@ function vGhe() {
       <div class="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-2"><div class="pointer-events-auto">${modeSeg}</div>${bestBtn(`pointer-events-auto ${BTN} min-h-9 border border-white/30 bg-white/10 px-3 text-white backdrop-blur hover:bg-white/20`)}</div>
       <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-wrap items-end justify-between gap-2 p-2 text-[11px] text-white/70"><span class="hidden sm:inline">${s3mode === "arrive" ? `${d.seats.length ? `${d.seats.length} người vào từ cửa trước, leo bậc tới ghế ${esc(d.seats.join(", "))} rồi ngồi` : "Chọn ghế để xem người đi tới ghế"}` : s3mode === "overview" ? "Kéo để xoay quanh bạn · lăn chuột để lùi / tiến · bấm ghế để chọn" : "Kéo để nhìn quanh · bấm đúp để nhìn thẳng màn hình"}</span>${s3mode === "arrive" && d.seats.length ? `<button type="button" class="pointer-events-auto ${BTN} min-h-8 border border-white/30 bg-white/10 px-2.5 text-white backdrop-blur hover:bg-white/20" data-act="seat3d-replay">${ic("rotate-ccw", "size-3.5")}Phát lại</button>` : ""}${focus ? `<span class="rounded-md bg-black/60 px-2 py-1 text-white">${esc(focus)} · ${esc(rt.text)} · ${rt.score100}/100</span>` : `<span>Chọn ghế để xem góc nhìn</span>`}</div></div>
     <div class="mt-3 flex flex-wrap items-center gap-2"><span class="text-xs text-muted">Ưu tiên</span>${prioSeg}<button type="button" class="${B.primary} ml-auto min-h-10 px-4" data-act="enter-theatre">${ic("clapperboard")}Vào rạp${focus ? ` · ${esc(focus)}` : ""}</button></div>
-    <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted"><span class="flex items-center gap-1.5"><i class="size-3 rounded-sm" style="background:#e3343c"></i>Bạn chọn</span><span class="flex items-center gap-1.5"><i class="size-3 rounded-sm" style="background:#7a1f24"></i>Trống</span><span class="flex items-center gap-1.5"><i class="size-3 rounded-sm" style="background:#8a5a16"></i>VIP</span><span class="flex items-center gap-1.5"><i class="size-3 rounded-sm" style="background:#8c2460"></i>Ghế đôi</span><span class="flex items-center gap-1.5"><i class="size-3 rounded-sm" style="background:#3d2a2c"></i>Đã bán (có người ngồi)</span><span class="flex items-center gap-1.5"><i class="size-3 rounded-sm" style="background:#1f7a3a"></i>Ghế của bạn</span></div>
+    <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted"><span class="flex items-center gap-1.5"><i class="size-3 rounded-sm" style="background:#e3343c"></i>Bạn chọn</span>${priceLegend(sh).types.filter(t => t.sellable).map(t => `<span class="flex items-center gap-1.5"><i class="size-3 rounded-sm" style="background:${seat3dHex(t)}"></i>${esc(t.name)}</span>`).join("")}<span class="flex items-center gap-1.5"><i class="size-3 rounded-sm" style="background:#3d2a2c"></i>Đã bán (có người ngồi)</span><span class="flex items-center gap-1.5"><i class="size-3 rounded-sm" style="background:#5b4b4e"></i>Người khác đang giữ</span><span class="flex items-center gap-1.5"><i class="size-3 rounded-sm" style="background:#1f7a3a"></i>Ghế của bạn</span></div>
     ${metricsHtml}`;
   const preview = card(`<div class="mb-2 flex items-center justify-between gap-2"><h2 class="whitespace-nowrap text-sm font-semibold">Góc nhìn từ ghế</h2>${seg([["seat", "Ghế", "eye"], ["overview", "Đứng", "person-standing"], ["arrive", "Đi tới", "footprints"]], s3mode, "seat3d-mode")}</div>
       <div class="relative aspect-[16/10] overflow-hidden rounded-xl bg-black" data-seat3d data-compact></div>
@@ -518,6 +522,46 @@ function vTaiKhoan() {
       ${card(`<h2 class="mb-3 text-base font-semibold">Voucher & thẻ quà tặng</h2>${vouchers}<p class="mt-3 text-xs text-muted">Nhập mã ở bước thanh toán. Điểm thưởng: 5% giá vé, 1 điểm = 1.000 đ.</p>`)}
       ${card(`<h2 class="text-base font-semibold">${esc(Passkey.label())} cho tài khoản</h2><p class="mb-3 mt-1 text-pretty text-sm text-muted">Mua vé T13–T18 hoặc mở QR vé thì thiết bị xác nhận đúng chủ tài khoản. Rạp chỉ nhận chữ ký số – không có khuôn mặt hay vân tay.</p>${pk}${toggle}`)}
       ${card(`<div class="mb-1 flex items-center justify-between gap-2"><h2 class="text-base font-semibold">Người phụ thuộc</h2><button type="button" class="${B.outline}" data-act="add-dep" ${u.linked ? "" : "disabled"}>${ic("plus")}Thêm trẻ</button></div><p class="text-pretty text-sm text-muted">Trẻ dưới 14 tuổi thường chưa có thẻ căn cước. Cha mẹ đã xác thực khai báo con; con có tài khoản định danh thì xác nhận qua VNeID, chưa có thì cam kết theo giấy khai sinh.</p>${deps ? `<div class="mt-2">${deps}</div>` : ""}`)}
+      ${card(`<div class="flex flex-wrap items-center justify-between gap-3"><div class="min-w-0"><h2 class="text-base font-semibold">Giao diện</h2><p class="mt-1 text-pretty text-sm text-muted">Sáng, tối hoặc theo máy. Đổi ở đây là mọi trang, mọi tab${a.offline ? "" : " và thiết bị khác đang đăng nhập tài khoản này"} đổi theo ngay.</p></div>${Theme.picker()}</div>`)}
     </div>`;
   return customerShell("taikhoan", body);
 }
+
+/* Thẻ nổi trên ghế: rê chuột / focus bàn phím (chạm trên điện thoại: hiện chốc lát) → tên ghế, loại ghế, giá, góc nhìn.
+   Một phần tử #seat-tip dùng chung, gắn ở body (không bị khung cuộn / thu phóng của sơ đồ cắt mất). */
+(() => {
+  let tip = null, cur = null, timer = 0;
+  const node = () => { if (!tip || !tip.isConnected) { tip = document.createElement("div"); tip.id = "seat-tip"; tip.setAttribute("role", "tooltip"); document.body.appendChild(tip); } return tip; };
+  const hide = () => { clearTimeout(timer); timer = 0; if (cur) cur.removeAttribute("aria-describedby"); cur = null; if (tip) tip.classList.remove("is-on"); };
+  function show(b) {
+    const d = b.dataset, t = node(); clearTimeout(timer); timer = 0; if (cur && cur !== b) cur.removeAttribute("aria-describedby"); cur = b;
+    t.innerHTML = `<div class="tip-row"><b class="font-semibold">Ghế ${esc(d.tip)}</b>${d.tipPrice ? `<span class="tip-price">${esc(d.tipPrice)}</span>` : ""}</div>`
+      + `<div class="tip-row text-muted"><span class="tip-ic">${ic(d.tipIcon, "size-3.5")}</span>${esc(d.tipType)}${d.tipPrice ? '<span class="ml-auto text-[11px]">vé người lớn</span>' : ""}</div>`
+      + (d.tipState ? `<div class="tip-row text-muted">${esc(d.tipState)}</div>`
+        : d.tipRtext ? `<div class="tip-row">${esc(d.tipRtext)}</div>` : "");
+    b.setAttribute("aria-describedby", "seat-tip");
+    // đặt phía trên ghế, giữa theo ghế; sát mép trên màn hình thì lật xuống dưới
+    const r = b.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight, m = 8;
+    const x = Math.min(Math.max(r.left + r.width / 2 - w / 2, m), innerWidth - w - m), y = r.top - h - m < m ? r.bottom + m : r.top - h - m;
+    t.style.left = Math.round(x) + "px"; t.style.top = Math.round(y) + "px";
+    t.classList.add("is-on");
+  }
+  const seatOf = e => e.target && e.target.closest ? e.target.closest("[data-tip]") : null;
+  document.addEventListener("pointerover", e => {
+    const b = seatOf(e); if (!b) return; if (b === cur && tip && tip.classList.contains("is-on")) return;
+    show(b);
+    if (e.pointerType === "touch") timer = setTimeout(hide, 1800);
+  });
+  document.addEventListener("pointerout", e => { if (cur && e.pointerType !== "touch" && !(e.relatedTarget && cur.contains(e.relatedTarget)) && seatOf(e) === cur) hide(); });
+  document.addEventListener("focusin", e => { const b = seatOf(e); if (b && b.matches(":focus-visible")) show(b); });
+  document.addEventListener("focusout", e => { if (seatOf(e) === cur) hide(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && cur) hide(); });
+  window.addEventListener("scroll", hide, true); window.addEventListener("resize", hide); window.addEventListener("hashchange", hide);
+  // sơ đồ vẽ lại (chọn ghế, realtime): ghế đang trỏ bị thay → ẩn thẻ cũ
+  // (chạm / bấm chọn ghế → sơ đồ vẽ lại: bám sang ghế mới cùng số để thẻ không nháy tắt)
+  new MutationObserver(() => {
+    if (!cur || cur.isConnected) return;
+    const sid = cur.dataset.seat, nb = sid && document.querySelector(`[data-tip][data-seat="${sid}"]`), touch = !!timer;
+    if (nb) { show(nb); if (touch) timer = setTimeout(hide, 1500); } else hide();
+  }).observe(document.documentElement, { childList: true, subtree: true });
+})();

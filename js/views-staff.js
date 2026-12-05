@@ -7,7 +7,7 @@ function staffShell(active, title, sub, actions, body) {
   const u = Auth.user, role = u.role;
   const todayScans = S.tickets.filter(t => t.status === "used").length;
   const links = STAFF_NAV.filter(n => n[3].includes(role)).map(([k, l, i]) => `<a href="#/${k}" ${k === active ? 'aria-current="page"' : ""} class="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-sm ${k === active ? "bg-secondary font-medium text-foreground" : "text-foreground/70 hover:bg-item-hover hover:text-foreground"}">${ic(i)}${l}${k === "soat" && todayScans ? `<span class="ml-auto text-xs tabular-nums ${k === active ? "text-foreground" : "text-muted"}">${todayScans}</span>` : ""}</a>`).join("");
-  const side = `<div class="flex h-16 shrink-0 items-center border-b border-border px-5">${LOGO}</div>
+  const side = `<div class="hdr-dark flex h-16 shrink-0 items-center border-b px-5">${LOGO}</div>
     <nav class="flex flex-1 flex-col gap-1 overflow-y-auto p-3" aria-label="Điều hướng quản lý">${links}
       ${role === "quanly" ? `<p class="mt-4 flex h-10 items-center px-3 text-xs font-medium uppercase tracking-wide text-muted">Hệ thống</p>
       <a href="#/quyen" ${active === "quyen" ? 'aria-current="page"' : ""} class="flex h-10 items-center gap-2.5 rounded-xl px-3 text-sm ${active === "quyen" ? "bg-secondary font-medium text-foreground" : "text-foreground/70 hover:bg-item-hover hover:text-foreground"}">${ic("shield-check")}Tài khoản &amp; quyền</a>` : ""}
@@ -17,11 +17,11 @@ function staffShell(active, title, sub, actions, body) {
     <aside class="sticky top-0 hidden h-screen w-60 shrink-0 flex-col bg-surface lg:flex">${side}</aside>
     <aside class="drawer flex flex-col bg-surface shadow-modal lg:hidden" aria-label="Menu"><button type="button" class="sr-only" data-act="menu">Đóng menu</button>${side}</aside><div class="drawer-scrim lg:hidden" data-act="menu"></div>
     <div class="min-w-0 flex-1">
-      <header class="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-border bg-surface px-4 sm:px-6">
+      <header class="glass-bar hdr-dark sticky top-0 z-20 flex h-16 items-center gap-3 border-b px-4 sm:px-6">
         <button type="button" data-act="menu" class="${B.icon} -ml-2 lg:hidden" aria-label="Mở menu">${ic("menu", "size-5")}</button>
         <h1 class="min-w-0 truncate text-xl font-semibold lg:shrink-0">${title}</h1>
         ${sub ? `<span class="hidden min-w-0 shrink-[20] truncate text-sm text-muted lg:inline">${sub}</span>` : ""}
-        <div class="ml-auto flex shrink-0 items-center gap-2">${isChainManager() ? `<div class="w-[200px] max-w-[34vw]" title="Rạp đang thao tác">${selectBox("work-cinema", CINEMAS.map(c => [c.id, `${c.id} · ${c.name.replace("CineVin ", "")}`]), workCinema().id, { act: "work-cinema" })}</div>` : `<span class="hidden items-center gap-1 text-sm text-muted md:flex">${ic("map-pin", "size-4")}${esc(workCinema().name)}</span>`}<span class="hidden md:inline">${netBadge()}</span>${actions}</div>
+        <div class="ml-auto flex shrink-0 items-center gap-2">${isChainManager() ? `<div class="w-[200px] max-w-[34vw]" title="Rạp đang thao tác">${selectBox("work-cinema", CINEMAS.map(c => [c.id, `${c.id} · ${c.name.replace("CineVin ", "")}`]), workCinema().id, { act: "work-cinema" })}</div>` : `<span class="hidden items-center gap-1 text-sm text-muted md:flex">${ic("map-pin", "size-4")}${esc(workCinema().name)}</span>`}<span class="hidden md:inline">${netBadge()}</span>${actions}${Theme.button()}</div>
       </header>
       <main class="p-4 sm:p-6">${body}</main>
     </div>
@@ -263,7 +263,7 @@ function vQuay() {
   const up = showsOf(wc.id).filter(s => new Date(s.start) > now && (!qq || [film(s.filmId).title, film(s.filmId).rating, room(s.roomId).name, hhmm(s.start), dayLabel(s.start)].join(" ").toLowerCase().includes(qq))).sort((a, b) => new Date(a.start) - new Date(b.start));
   if (p.showId && show(p.showId) && cinemaOf(show(p.showId)).id !== wc.id) S.view.pos = { showId: null, seats: [], types: {}, docs: {} };   // đổi rạp → chọn lại suất
   const sh = p.showId && show(p.showId), stepN = !sh ? 1 : !p.seats.length ? 2 : 3;
-  const steps = `<ol class="mb-4 grid grid-cols-3 gap-2 text-xs sm:text-sm" data-pos-steps>${[["Chọn suất", "film"], ["Bấm ghế", "armchair"], ["Loại vé & thu tiền", "banknote"]].map(([t, i], k) => `<li class="flex items-center gap-2 rounded-xl border px-3 py-2 ${stepN === k + 1 ? "border-primary bg-primary-light" : stepN > k + 1 ? "border-success/40 bg-success-bg" : "border-border bg-surface text-muted"}"><span class="grid size-6 shrink-0 place-items-center rounded-full text-xs font-bold ${stepN > k + 1 ? "bg-success text-white" : stepN === k + 1 ? "bg-primary text-primary-foreground" : "bg-secondary"}">${stepN > k + 1 ? ic("check", "size-3.5") : k + 1}</span><span class="truncate">${t}</span>${ic(i, "ml-auto hidden size-4 sm:block")}</li>`).join("")}</ol>`;
+  const steps = `<ol class="mb-4 grid grid-cols-3 gap-2 text-xs sm:text-sm" data-pos-steps>${[["Chọn suất", "film"], ["Bấm ghế", "armchair"], ["Loại vé & thu tiền", "banknote"]].map(([t, i], k) => `<li class="flex items-center gap-2 rounded-xl border px-3 py-2 ${stepN === k + 1 ? "border-primary bg-primary-light" : stepN > k + 1 ? "border-success/40 bg-success-bg" : "border-border bg-surface text-muted"}"><span class="grid size-6 shrink-0 place-items-center rounded-full text-xs font-bold ${stepN > k + 1 ? "bg-success text-white dark:bg-[#047857]" : stepN === k + 1 ? "bg-primary text-primary-foreground" : "bg-secondary"}">${stepN > k + 1 ? ic("check", "size-3.5") : k + 1}</span><span class="truncate">${t}</span>${ic(i, "ml-auto hidden size-4 sm:block")}</li>`).join("")}</ol>`;
   // ① chọn suất: ngày → thẻ phim có poster → giờ chiếu (số ghế trống)
   const days = [...new Set(up.map(s => dayKey(s.start)))], curDay = days.includes(S.view.posDay) ? S.view.posDay : days[0];
   const dayShows = up.filter(s => dayKey(s.start) === curDay), films = [...new Set(dayShows.map(s => s.filmId))].map(id => film(id));

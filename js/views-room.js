@@ -84,7 +84,7 @@ function rdStats() {
 function rdAutoVip() { rdSnap(); const st = rdStats(); st.vipLess.forEach(sid => delete RD.types[sid]); st.stdGreat.forEach(sid => RD.types[sid] = "vip"); RD.dirty = true; return st.stdGreat.length; }
 
 /* ---------- vẽ ---------- */
-const RD_TOOL_COLORS = { std: "bg-surface border-border-strong", vip: "bg-warning-bg border-warning/60 text-warning", couple: "bg-[#fce7f3] border-[#f472b6] text-[#be185d]", blocked: "bg-background border-dashed border-border text-muted" };
+const RD_TOOL_COLORS = { std: "bg-surface border-border-strong", vip: "bg-warning-bg border-warning/60 text-warning", couple: "bg-[#fce7f3] border-[#f472b6] text-[#be185d] dark:bg-[#3b0a24] dark:border-[#db2777] dark:text-[#f9a8d4]", blocked: "bg-background border-dashed border-border text-muted" };
 function rdPalette() {
   const c = cinema(RD.cid), tools = seatTypeList().map(t => [t.id, t]).concat([["move", null]]);
   return tools.map(([id, t]) => { const on = RD.tool === id, name = t ? t.name : "Di chuyển", icon = t ? (t.icon || (id === "std" ? "armchair" : "square")) : "hand", cls = t ? (RD_TOOL_COLORS[id] || seatColor(t, "tool")) : "bg-surface border-border-strong";
@@ -98,7 +98,7 @@ function rdGridHtml() {
   for (let i = 0; i < RD.rows; i++) { const L = String.fromCharCode(65 + i);
     h += `<div class="flex items-center gap-1" data-row="${i}"><button type="button" data-rd-row="${i}" title="Kéo để đổi chỗ hàng ${L} với hàng khác · bấm: tô cả hàng" class="grid size-7 shrink-0 cursor-grab place-items-center rounded-md text-xs font-semibold text-muted hover:bg-item-hover">${L}</button>`;
     for (let j = 0; j < RD.cols; j++) { const sid = seatId(i, j), g = groups.get(sid); if (g && g[0] !== sid) continue; const n = g ? g.length : 1, k = RD.types[sid] || "std", t = seatType(k), q = typeof Seat3D !== "undefined" && t.sellable ? Seat3D.rate(r, sid) : null;
-      h += `<button type="button" data-rd-seat="${sid}" data-i="${i}" data-j="${j}" title="${sid}${n > 1 ? `–${g[n - 1]}` : ""} · ${esc(t.name)}${q ? " · " + q.text : ""}" ${n > 1 ? `style="width:calc(${n} * 1.75rem + ${n - 1} * .25rem)"` : ""} class="rd-seat relative grid h-7 w-7 cursor-pointer place-items-center rounded-md border text-[10px] tabular-nums ${RD_TOOL_COLORS[k] || seatColor(t, "seat")} ${RD.focus === sid ? "ring-2 ring-primary" : ""}">${n > 1 ? `<span class="flex items-center gap-0.5">${t.icon ? ic(t.icon, "size-3") : ""}${j + 1}–${j + n}</span>` : k === "std" ? j + 1 : t.icon ? ic(t.icon, "size-3") : j + 1}${q ? `<i class="seat-rate seat-rate-${q.level}"></i>` : ""}</button>`;
+      h += `<button type="button" data-rd-seat="${sid}" data-i="${i}" data-j="${j}" title="${sid}${n > 1 ? `–${g[n - 1]}` : ""} · ${esc(t.name)}${q ? " · " + q.text : ""}" ${n > 1 ? `style="width:calc(${n} * 1.75rem + ${n - 1} * .25rem)"` : ""} class="rd-seat relative grid h-7 w-7 cursor-pointer place-items-center rounded-md border text-[10px] tabular-nums ${RD_TOOL_COLORS[k] || seatColor(t, "seat")} ${RD.focus === sid ? "ring-2 ring-primary" : ""}">${n > 1 ? `<span class="flex items-center gap-0.5">${t.icon ? ic(t.icon, "size-3") : ""}${j + 1}–${j + n}</span>` : k === "std" ? j + 1 : t.icon ? ic(t.icon, "size-3") : j + 1}</button>`;
       if (aisles.has(j + n - 1)) h += `<span class="w-3"></span>`; j += n - 1; }
     h += `</div>`; }
   return h + `</div>`;

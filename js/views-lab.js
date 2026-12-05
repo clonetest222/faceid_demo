@@ -2,7 +2,8 @@
    tự đánh dấu Đạt / Không đạt theo kết quả thật trên thiết bị; mọi lần quét đều lưu bản ghi lên Supabase (bảng verifications). */
 "use strict";
 const LAB = { cam: null, citizens: null, loading: false, expect: "same", nfc: { on: false, stop: null, last: null, err: "" }, chip: null, qr: { samples: null, busy: false, last: null }, haar: { stop: null, stats: null, img: null, err: "" }, filter: "all", pk: null };
-FaceKit.hasCamera().then(v => { LAB.cam = v; if (CUR_ROUTE === "kiemthu") scheduleRender(); });
+// kiểm tra camera có thể xong TRƯỚC khi app.js nạp (CUR_ROUTE chưa có) → chỉ vẽ lại khi app đã sẵn sàng
+FaceKit.hasCamera().then(v => { LAB.cam = v; try { if (CUR_ROUTE === "kiemthu") scheduleRender(); } catch (e) {} });
 const CASES = {
   face: ["FaceID", [["f-enroll", "Lần quét đầu lưu ảnh gốc trên máy chủ"], ["f-same", "Cùng người → khớp (tương đồng ≥ 88%)"], ["f-other", "Người khác → từ chối"], ["f-live", "Camera: kiểm tra người thật (quay đầu / chớp mắt)"], ["f-saved", "Kết quả có mã bản ghi trên Supabase"]]],
   haar: ["Haar (OpenCV)", [["h-face", "Phát hiện khuôn mặt"], ["h-eyes", "Phát hiện đủ 2 mắt trong vùng mặt"], ["h-blink", "Đếm được chớp mắt (camera)"], ["h-speed", "Đo tốc độ Haar so với TinyFace"]]],

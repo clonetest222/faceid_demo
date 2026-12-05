@@ -20,6 +20,8 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 .qr-wm { background-image: repeating-linear-gradient(-30deg, transparent 0 34px, color-mix(in srgb, var(--primary) 9%, transparent) 34px 36px); animation: wm 6s linear infinite; }
 @keyframes wm { from { background-position: 0 0; } to { background-position: 180px 120px; } }
 .qr-box svg { width: 100%; height: 100%; display: block; }
+/* giao diện tối: mã QR luôn nằm trên nền trắng có lề trắng (máy quét cần vùng yên tĩnh sáng) */
+.dark .qr-box { background: #fff; padding: 6px; border-radius: 10px; }
 .ring-count { transition: stroke-dashoffset 1s linear; }
 
 /* lớp nổi: modal giữa màn (≥ sm), sheet từ đáy (điện thoại); panel trượt trái cho menu quản lý */
@@ -52,7 +54,7 @@ body[data-menu-open] .drawer-scrim { opacity: 1; pointer-events: auto; }
 
 /* glassmorphism: thanh đầu/đáy trang và khối đặt vé nhanh (mờ nền, viền sáng); khối chữ trên ảnh hero dùng bản tối */
 .glass-bar { background: color-mix(in srgb, var(--surface) 78%, transparent); -webkit-backdrop-filter: saturate(160%) blur(14px); backdrop-filter: saturate(160%) blur(14px); }
-.glass { background: color-mix(in srgb, var(--surface) 72%, transparent); -webkit-backdrop-filter: saturate(160%) blur(18px); backdrop-filter: saturate(160%) blur(18px); border: 1px solid color-mix(in srgb, #fff 70%, transparent); box-shadow: 0 10px 30px -12px rgb(0 0 0 / .18); }
+.glass { background: color-mix(in srgb, var(--surface) 72%, transparent); -webkit-backdrop-filter: saturate(160%) blur(18px); backdrop-filter: saturate(160%) blur(18px); border: 1px solid var(--glass-edge); box-shadow: 0 10px 30px -12px rgb(0 0 0 / .18); }
 .glass-dark { background: rgb(18 18 22 / .42); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid rgb(255 255 255 / .18); }
 .hero-slide img { transform: scale(1.02); transition: transform 7s ease-out; }
 .hero-slide:not(.opacity-0) img { transform: scale(1.08); }
@@ -64,6 +66,13 @@ body[data-menu-open] .drawer-scrim { opacity: 1; pointer-events: auto; }
 .hdr-dark nav a[aria-current] { background: rgb(255 255 255 / .14); color: #fff; }
 .hdr-dark [data-act="cinema-pick"] { color: #fff; } .hdr-dark [data-act="cinema-pick"]:hover { background: rgb(255 255 255 / .1); } .hdr-dark [data-act="cinema-pick"] .text-muted { color: rgb(255 255 255 / .6); }
 .hdr-dark .text-muted { color: rgb(255 255 255 / .6); } .hdr-dark a.hover\:bg-item-hover:hover { background: rgb(255 255 255 / .1); }
+/* thanh đầu xám đậm dùng chung cho MỌI trang (khách + quản lý), cả chế độ sáng lẫn tối: nút ghost / nút biểu tượng (menu, đổi giao diện, Tạo tài khoản) rê chuột thì sáng lên, không chuyển chữ sang màu tối */
+.hdr-dark .hover\:bg-foreground\/5:hover { background: rgb(255 255 255 / .1); }
+.hdr-dark .hover\:text-foreground:hover { color: #fff; }
+.hdr-dark .text-muted:hover, .hdr-dark [data-act="theme-toggle"]:hover, .hdr-dark [data-act="menu"]:hover { color: #fff; }
+/* ô chọn (rạp đang thao tác của quản lý chuỗi) giữ nền thẻ + chữ thường, không kế thừa chữ trắng của thanh; avatar thành vòng kính mờ */
+.hdr-dark [data-select] { color: var(--foreground); }
+.hdr-dark .rounded-full.bg-secondary { background: rgb(255 255 255 / .16); color: #fff; }
 .cf-hero { position: relative; left: 50%; width: 100vw; transform: translateX(-50%); height: min(calc(100svh - 4rem), 680px); min-height: 520px; margin-bottom: 0; overflow: hidden; background: #0d0d10; color: #fff; }
 .cf-bg { position: absolute; inset: 0; }
 .cf-bg-img { position: absolute; inset: -8%; width: 116%; height: 116%; object-fit: cover; filter: blur(28px) brightness(.38) saturate(1.1); opacity: 0; transition: opacity 1s ease; }
@@ -114,16 +123,22 @@ body[data-menu-open] .drawer-scrim { opacity: 1; pointer-events: auto; }
   .strip-nav { display: grid; }
   [data-strip-wrap][data-at-start] .strip-nav-l, [data-strip-wrap][data-at-end] .strip-nav-r { display: none; }
   [data-strip-wrap]::before, [data-strip-wrap]::after { content: ""; position: absolute; top: 0; bottom: 0; width: 64px; z-index: 2; pointer-events: none; }
-  [data-strip-wrap]::before { left: 0; background: linear-gradient(to right, rgb(255 255 255 / .92), rgb(255 255 255 / 0)); }
-  [data-strip-wrap]::after { right: 0; background: linear-gradient(to left, rgb(255 255 255 / .92), rgb(255 255 255 / 0)); }
+  [data-strip-wrap]::before { left: 0; background: linear-gradient(to right, var(--strip-fade), transparent); }
+  [data-strip-wrap]::after { right: 0; background: linear-gradient(to left, var(--strip-fade), transparent); }
   [data-strip-wrap][data-at-start]::before, [data-strip-wrap][data-at-end]::after { display: none; }
 }
 
 /* sơ đồ ghế: khung cuộn hai chiều, chặn pinch-zoom của trình duyệt để tự xử lý */
 [data-seat3d] canvas { display: block; width: 100%; height: 100%; }
 [data-act="toggle-seat"] { position: relative; }
-.seat-rate { position: absolute; left: 3px; bottom: 3px; width: 6px; height: 6px; border-radius: 9999px; display: inline-block; }
-.seat-rate-great { background: #22c55e; } .seat-rate-good { background: #3b82f6; } .seat-rate-less { background: #9ca3af; }
+/* góc nhìn trên ghế: biểu tượng khác HÌNH (không chỉ khác màu) – ★ rất tốt · ✓ tốt · − kém; cùng biểu tượng ở chú giải */
+/* thẻ nổi khi rê / focus vào ghế: tên ghế, loại ghế (biểu tượng), giá, góc nhìn */
+#seat-tip { position: fixed; left: 0; top: 0; z-index: 75; min-width: 150px; max-width: 240px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--surface-overlay); color: var(--foreground); box-shadow: var(--elevation-popover); font-size: 12px; line-height: 1.35; pointer-events: none; opacity: 0; transform: translateY(4px); transition: opacity .12s ease-out, transform .12s ease-out; }
+#seat-tip.is-on { opacity: 1; transform: none; }
+#seat-tip .tip-row { display: flex; align-items: center; gap: 6px; } #seat-tip .tip-row + .tip-row { margin-top: 4px; }
+#seat-tip .tip-price { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+#seat-tip .tip-ic { display: inline-grid; place-items: center; width: 14px; height: 14px; } #seat-tip .tip-ic svg { width: 100%; height: 100%; }
+@media (prefers-reduced-motion: reduce) { #seat-tip { transition: none; transform: none; } }
 /* trình thiết kế phòng: kéo thả */
 [data-rd-grid], [data-rd-palette] { touch-action: none; user-select: none; -webkit-user-select: none; }
 .rd-seat.rd-over, [data-rd-row].rd-over { outline: 2px solid var(--primary); outline-offset: 1px; }
@@ -155,7 +170,7 @@ html.touch .touch-only { display: flex !important; } html.touch .touch-only-inli
 
 /* ---------- Bảng kéo thả ở Tổng quan (js/views-board.js) ---------- */
 .bd-lane { background-image: linear-gradient(to right, var(--border-strong) 1px, transparent 1px); background-size: calc(100% / var(--bd-span, 19)) 100%; }
-.bd-lane.bd-off { background-color: var(--background); background-image: repeating-linear-gradient(135deg, transparent 0 8px, rgb(0 0 0 / .04) 8px 16px); }
+.bd-lane.bd-off { background-color: var(--background); background-image: repeating-linear-gradient(135deg, transparent 0 8px, var(--hatch) 8px 16px); }
 [data-bd-board], [data-bd-tray] { user-select: none; -webkit-user-select: none; }
 .bd-show { touch-action: none; }
 .bd-film { cursor: grab; touch-action: manipulation; -webkit-user-drag: none; user-select: none; }

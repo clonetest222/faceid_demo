@@ -32,6 +32,7 @@ function scheduleRender() {
 }
 function render() {
   if (PHONE_MODE) return;
+  Theme.bind();   // kênh đồng bộ sáng/tối giữa các thiết bị của tài khoản đang đăng nhập (đổi tài khoản / kết nối lại → gắn lại)
   const app = $("#app"), user = Auth.user;
   let r = routeName();
   if (!user) {
@@ -146,13 +147,13 @@ function seat3dSync() {
   if (veEl) { const sh = show(veEl.dataset.show); if (!sh) return; const r = room(sh.roomId), f = film(sh.filmId), seats = veEl.dataset.seats.split(",").filter(Boolean);
     Seat3D.mount(veEl, { room: r, groups: seatGroups(r), selected: [], focus: seats[0], poster: f.img, title: f.title, mode: "arrive", arrive: seats,
       stateOf: sid => { if (seats.includes(sid)) return "mine"; const s = seatState(sh.id, sid); if (s && s.st === "sold") return "sold"; if (s && s.st === "held") return "held"; return seatType(seatKind(r, sid)).sellable ? "free" : "blocked"; },
-      kindOf: sid => { const k = seatKind(r, sid); return k === "vip" ? "vip" : k === "couple" ? "couple" : seatType(k).sellable ? "std" : "blocked"; } });
+      colorOf: sid => seat3dHex(seatType(seatKind(r, sid))), kindOf: sid => { const k = seatKind(r, sid); return k === "vip" ? "vip" : k === "couple" ? "couple" : seatType(k).sellable ? "std" : "blocked"; } });
     return; }
   const posEl = $("[data-seat3d-pos]");
   if (posEl) { const p = S.view.pos, sh = p && show(p.showId); if (!sh) return; const r = room(sh.roomId), f = film(sh.filmId);
     Seat3D.mount(posEl, { room: r, groups: seatGroups(r), selected: p.seats.slice(), focus: p.seats[p.seats.length - 1], poster: f.img, title: f.title, mode: p.seats.length ? "seat" : "overview",
       stateOf: sid => { if (p.seats.includes(sid)) return "selected"; const s = seatState(sh.id, sid); if (s && s.st === "sold") return "sold"; if (s && s.st === "held") return "held"; return seatType(seatKind(r, sid)).sellable ? "free" : "blocked"; },
-      kindOf: sid => { const k = seatKind(r, sid); return k === "vip" ? "vip" : k === "couple" ? "couple" : seatType(k).sellable ? "std" : "blocked"; },
+      colorOf: sid => seat3dHex(seatType(seatKind(r, sid))), kindOf: sid => { const k = seatKind(r, sid); return k === "vip" ? "vip" : k === "couple" ? "couple" : seatType(k).sellable ? "std" : "blocked"; },
       onPick: sid => { const st = seatState(sh.id, sid); if (st && st.st === "sold") { seatDetail(sh, sid, () => {}); return; } const g = seatGroups(r).get(sid); A["pos-seat"]({ dataset: g ? { group: g.join(","), seat: sid } : { seat: sid } }); } });
     return; }
   const el = $("[data-theatre-stage]") || $$("[data-seat3d]").find(x => x.getClientRects().length) || null; if (!el) { if (Seat3D.active) Seat3D.destroy(); return; }
@@ -166,7 +167,7 @@ function seat3dSync() {
     onSit: sid => seatSit(sid),
     onStand: () => { S.view.seat3dMode = S.view.theatre ? "walk" : "overview"; render(); toast(S.view.theatre ? "Đã đứng dậy · W A S D để đi, E để ngồi ghế gần" : "Đã đứng dậy"); },
     canSit: sid => { const s = stateOf(sid); return s === "free" || s === "selected"; },
-    kindOf: sid => { const k = seatKind(r, sid); return k === "vip" ? "vip" : k === "couple" ? "couple" : seatType(k).sellable ? "std" : "blocked"; },
+    colorOf: sid => seat3dHex(seatType(seatKind(r, sid))), kindOf: sid => { const k = seatKind(r, sid); return k === "vip" ? "vip" : k === "couple" ? "couple" : seatType(k).sellable ? "std" : "blocked"; },
     onPick: sid => { const s = stateOf(sid); if (s === "sold" || s === "held" || s === "mine" || s === "blocked") return toast(s === "blocked" ? "Ghế này không bán" : s === "mine" ? "Ghế của bạn (đã có vé)" : "Ghế đã bán hoặc đang có người giữ");
       const g = groups.get(sid); A["toggle-seat"]({ dataset: { seat: sid, group: g && g.length > 1 ? g.join(",") : undefined } }); } });
 }
@@ -204,7 +205,7 @@ function vLogin(reg) {
     form = `${inner}<p class="text-center text-sm text-muted">Chưa có tài khoản? <a href="#/dangky" class="font-medium text-foreground underline underline-offset-2">Tạo tài khoản</a></p>
       <p class="text-pretty text-center text-xs text-muted">Không cần tài khoản vẫn mua được: chọn suất và ghế ở <a href="#/lich" class="underline underline-offset-2">Lịch chiếu</a>, nhập email nhận mã xác nhận, vé gửi về email. Đã mua? <a href="#/tracuu" class="font-medium text-foreground underline underline-offset-2">Tra cứu vé</a></p>`;
   }
-  return `<main class="grid min-h-screen place-items-center p-4">
+  return `<div class="fixed right-3 top-3 z-30">${Theme.button("bg-surface/70 backdrop-blur")}</div><main class="grid min-h-screen place-items-center p-4">
     <div class="grid w-full max-w-[440px] gap-6">
       <div class="grid justify-items-center gap-3 text-center">${LOGO}<div><h1 class="text-xl font-semibold">${reg ? "Tạo tài khoản" : "Đăng nhập"}</h1><p class="mt-1 text-sm text-muted">Hệ thống bán vé xem phim CineVin</p></div></div>
       <section class="grid gap-4 rounded-2xl border border-border bg-surface p-5 sm:p-6">${form}</section>
@@ -391,7 +392,7 @@ function verifyFace({ who, title, fixedKey, preset, onDone = () => {}, onResult 
 function phonePage(code) {
   PHONE_MODE = true; Remote.ensureClient();
   const app = $("#app");
-  const wrap = inner => `<main class="grid min-h-screen place-items-start justify-center p-4 pt-10"><div class="grid w-full max-w-[420px] gap-5"><div class="flex justify-center">${LOGO}</div><section class="grid gap-4 rounded-2xl border border-border bg-surface p-5" id="ph">${inner}</section></div></main>`;
+  const wrap = inner => `<main class="grid min-h-screen place-items-start justify-center p-4 pt-10"><div class="grid w-full max-w-[420px] gap-5"><div class="flex items-center justify-center gap-2">${LOGO}${Theme.button()}</div><section class="grid gap-4 rounded-2xl border border-border bg-surface p-5" id="ph">${inner}</section></div></main>`;
   const ask = msg => { app.innerHTML = wrap(`<h1 class="text-xl font-semibold">Xác thực trên điện thoại</h1>${msg ? banner("bad", "", esc(msg)) : ""}${field("Mã ghép nối hiển thị trên máy tính", `<input id="pc" maxlength="6" autocomplete="off" class="${INPUT} !h-14 text-center font-mono !text-2xl uppercase tracking-[.3em]">`)}<button type="button" class="${B.primary} min-h-12" id="pc-go">Kết nối</button>`);
     $("#pc-go").onclick = () => { const c = $("#pc").value.trim().toUpperCase(); if (c.length === 6) { history.replaceState(null, "", "?pair=" + c); phonePage(c); } }; };
   if (!code) return ask("");
@@ -1603,7 +1604,7 @@ setInterval(() => {
 Store.onRemoteChange(() => { if (ON() || $("#modal-root").innerHTML) return; const view = S.view; S = Store.load(); S.view = view; bindProfile(); render(); });
 
 /* ============================ khởi động ============================ */
-Remote.onStatus(() => { $$("[data-net]").forEach(n => n.outerHTML = netBadge()); });
+Remote.onStatus(() => { $$("[data-net]").forEach(n => n.outerHTML = netBadge()); Theme.bind(); });
 const params = new URLSearchParams(location.search);
 /* Link xác nhận trong mail (Confirm signup / Magic Link) đưa về web kèm #access_token=…&type=signup|magiclink → nhận phiên, xác nhận email khách vãng lai, quay về thanh toán */
 const AUTH_HASH = /^#access_token=|[&#]type=(signup|magiclink)/.test(location.hash) ? new URLSearchParams(location.hash.slice(1)) : null;

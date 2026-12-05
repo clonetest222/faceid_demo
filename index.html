@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f4f4f6">
+<!-- chế độ sáng / tối: đặt lớp html.dark TRƯỚC khi vẽ (không loé trắng); lựa chọn lưu ở localStorage "cinevin-theme" = light | dark | system -->
+<script>(function () { var m = "system"; try { m = localStorage.getItem("cinevin-theme") || "system"; } catch (e) {}
+  var d = m === "dark" || (m !== "light" && matchMedia("(prefers-color-scheme: dark)").matches), h = document.documentElement;
+  h.classList.toggle("dark", d); h.style.colorScheme = d ? "dark" : "light";
+  var t = document.querySelector('meta[name="theme-color"]'); if (t) t.content = d ? "#0f0f12" : "#f4f4f6"; })();</script>
+<style>html.dark { background: #0f0f12; color: #ececef; }</style>
 <title>CineVin – Đặt vé xem phim online, lịch chiếu 7 rạp</title>
 <meta name="description" content="Đặt vé xem phim online tại CineVin: lịch chiếu 10 ngày ở 7 cơ sở (Vinh, Hà Nội, TP.HCM, Đà Nẵng), chọn ghế thời gian thực, giá theo độ tuổi với VNeID, QR vé chống chụp màn hình, vé đoàn trường học.">
 <meta name="keywords" content="đặt vé xem phim, lịch chiếu phim, rạp chiếu phim Vinh, CineVin, vé xem phim online, combo bắp nước, vé đoàn học sinh">
@@ -47,8 +53,36 @@
     --success-bg: #ecfdf5; --success: #007a55; --warning-bg: #fffbeb; --warning: #bb4d00;
     --neutral-bg: #f4f4f5; --neutral: #52525c;
     --radius: 0.75rem;
+    /* khối luôn tối (thẻ phim nổi bật, nhãn trên poster) + kính mờ / dải mờ / sọc – đổi theo chế độ */
+    --ink: #2c2c2c;
+    --glass-tint: #ffffff; --glass-edge: rgb(255 255 255 / .7); --glass-hi: 1;
+    --strip-fade: rgb(255 255 255 / .92); --hatch: rgb(0 0 0 / .04);
+  }
+  /* Giao diện tối: html.dark (js/theme.js đặt trước khi vẽ trang; đổi ở nút mặt trăng / mặt trời, đồng bộ mọi tab và thiết bị) */
+  :root.dark {
+    color-scheme: dark;
+    --primary: #d6303a; --primary-hover: #e2525a; --primary-foreground: #ffffff; --primary-light: #d6303a2b;
+    --background: #0f0f12; --surface: #18181c; --foreground: #ececef; --muted: #9b9ba5;
+    --border: #26262c; --border-strong: #34343c;
+    --surface-overlay: #1e1e23;
+    --elevation-popover: 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.5);
+    --elevation-modal: 0 20px 25px -5px rgb(0 0 0 / 0.55), 0 8px 10px -6px rgb(0 0 0 / 0.5);
+    --item-hover: #24242a;
+    --secondary: #2a2a31; --secondary-hover: #35353d; --background-hover: #1c1c21; --surface-hover: #1f1f24;
+    --button-hover-surface: #26262c; --button-hover-page: #24242a;
+    --shadow-segment-track: inset 0 0 0 1px rgb(255 255 255 / 0.06), inset 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-segment-thumb: 0 0 0 1px rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 6px -2px rgb(0 0 0 / 0.4);
+    --ring-focus: rgba(226, 82, 90, 0.3);
+    --danger: #ff6b8a; --danger-bg: rgb(255 32 86 / 0.16);
+    --error: #ff5c64; --error-text: #ff7b82; --error-bg: #2a1416; --error-border: #5c2428; --error-strong: #ff8f95;
+    --success-bg: #0e2a20; --success: #4fd39c; --warning-bg: #2b210c; --warning: #f3b155;
+    --neutral-bg: #24242a; --neutral: #b6b6c0;
+    --ink: #1d1d22;
+    --glass-tint: #3a3a43; --glass-edge: rgb(255 255 255 / .09); --glass-hi: .12;
+    --strip-fade: rgb(15 15 18 / .92); --hatch: rgb(255 255 255 / .05);
   }
   /* ===== HẾT KHỐI ĐỔI THƯƠNG HIỆU ===== */
+  @custom-variant dark (&:where(.dark, .dark *));
   @theme inline {
     --font-sans: var(--app-font);
     --color-primary: var(--primary); --color-primary-hover: var(--primary-hover); --color-primary-foreground: var(--primary-foreground); --color-primary-light: var(--primary-light);
@@ -63,8 +97,8 @@
   }
   .bg-surface *, .bg-surface-overlay * { --button-hover: var(--button-hover-surface); }
 </style>
-<link rel="stylesheet" href="css/app.css?v=202611151841">
-<link rel="stylesheet" href="css/motion.css?v=202611151841">
+<link rel="stylesheet" href="css/app.css?v=202612050904">
+<link rel="stylesheet" href="css/motion.css?v=202612050904">
 </head>
 <body class="bg-background font-sans text-sm text-foreground">
 <div id="app"></div>
@@ -82,31 +116,32 @@ if (!location.hash || location.hash.indexOf("#/home") === 0) document.getElement
 <!-- three.js cho phòng chiếu 3D (trang chọn ghế): nạp dạng module, báo "three-ready" khi xong -->
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">import * as THREE from "three"; import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"; import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"; window.THREE = THREE; window.THREE_X = { RoundedBoxGeometry, mergeGeometries }; window.dispatchEvent(new Event("three-ready"));</script>
-<script src="js/config.js?v=202611151841"></script>
-<script src="js/util.js?v=202611151841"></script>
-<script src="js/ui.js?v=202611151841"></script>
-<script src="js/remote.js?v=202611151841"></script>
-<script src="js/auth.js?v=202611151841"></script>
-<script src="js/face.js?v=202611151841"></script>
-<script src="js/haar.js?v=202611151841"></script>
-<script src="js/passkey.js?v=202611151841"></script>
-<script src="js/nfc.js?v=202611151841"></script>
-<script src="js/pair.js?v=202611151841"></script>
-<script src="js/scan.js?v=202611151841"></script>
-<script src="js/films-cgv.js?v=202611151841"></script>
-<script src="js/data.js?v=202611151841"></script>
-<script src="js/views-customer.js?v=202611151841"></script>
-<script src="js/seat3d.js?v=202611151841"></script>
-<script src="js/views-home.js?v=202611151841"></script>
-<script src="js/views-staff.js?v=202611151841"></script>
-<script src="js/views-board.js?v=202611151841"></script>
-<script src="js/views-drag.js?v=202611151841"></script>
-<script src="js/motion.js?v=202611151841"></script>
-<script src="js/vin.js?v=202611151841"></script>
-<script src="js/views-room.js?v=202611151841"></script>
-<script src="js/views-hr.js?v=202611151841"></script>
-<script src="js/views-lab.js?v=202611151841"></script>
-<script src="js/agecheck.js?v=202611151841"></script>
-<script src="js/app.js?v=202611151841"></script>
+<script src="js/config.js?v=202612050904"></script>
+<script src="js/theme.js?v=202612050904"></script>
+<script src="js/util.js?v=202612050904"></script>
+<script src="js/ui.js?v=202612050904"></script>
+<script src="js/remote.js?v=202612050904"></script>
+<script src="js/auth.js?v=202612050904"></script>
+<script src="js/face.js?v=202612050904"></script>
+<script src="js/haar.js?v=202612050904"></script>
+<script src="js/passkey.js?v=202612050904"></script>
+<script src="js/nfc.js?v=202612050904"></script>
+<script src="js/pair.js?v=202612050904"></script>
+<script src="js/scan.js?v=202612050904"></script>
+<script src="js/films-cgv.js?v=202612050904"></script>
+<script src="js/data.js?v=202612050904"></script>
+<script src="js/views-customer.js?v=202612050904"></script>
+<script src="js/seat3d.js?v=202612050904"></script>
+<script src="js/views-home.js?v=202612050904"></script>
+<script src="js/views-staff.js?v=202612050904"></script>
+<script src="js/views-board.js?v=202612050904"></script>
+<script src="js/views-drag.js?v=202612050904"></script>
+<script src="js/motion.js?v=202612050904"></script>
+<script src="js/vin.js?v=202612050904"></script>
+<script src="js/views-room.js?v=202612050904"></script>
+<script src="js/views-hr.js?v=202612050904"></script>
+<script src="js/views-lab.js?v=202612050904"></script>
+<script src="js/agecheck.js?v=202612050904"></script>
+<script src="js/app.js?v=202612050904"></script>
 </body>
 </html>

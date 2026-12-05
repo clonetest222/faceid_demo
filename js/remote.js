@@ -160,7 +160,7 @@ const Remote = (() => {
 
   return {
     init, rpc, fetchTicket, fetchSeatTicket, fetchGroup, ensureClient, hasV4, hasV5, DEVICE,
-    get online() { return online; }, get status() { return status; }, get v2() { return v2; }, get v4() { return !!v4; }, get v5() { return !!v5; }, get v6() { return !!v6; }, get v8() { return !!v8; }, get v11() { return !!v11; }, get v21() { return !!v21; }, hasV21, otpSend, otpVerify, otpFromLink, sendMail, reloadCatalog, get hasClient() { return !!sb; },
+    get online() { return online; }, get status() { return status; }, get v2() { return v2; }, get v4() { return !!v4; }, get v5() { return !!v5; }, get v6() { return !!v6; }, get v8() { return !!v8; }, get v11() { return !!v11; }, get v21() { return !!v21; }, hasV21, otpSend, otpVerify, otpFromLink, sendMail, reloadCatalog, get hasClient() { return !!sb; }, get client() { return sb; },
     onStatus(f) { listeners.push(f); },
   };
 })();
