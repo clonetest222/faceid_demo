@@ -11,7 +11,7 @@ const DND = { drag: null, pick: null, busy: false, bound: false, just: false, ki
 const dndSplit = v => { const i = (v || "").indexOf(":"); return i < 0 ? [v || "", ""] : [v.slice(0, i), v.slice(i + 1)]; };
 /** Dải hướng dẫn 2–3 bước, cùng một kiểu trên mọi trang để người mới nhìn là biết làm gì */
 /** Nút "?" – bấm thì Bắp tới chỉ từng bước của trang (thay cho các dải hướng dẫn luôn chiếm chỗ) */
-const helpBtn = (cls = "") => `<button type="button" data-act="vin-help" class="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border border-border-strong bg-surface text-muted hover:bg-button-hover hover:text-foreground ${cls}" aria-label="Hướng dẫn – Bắp chỉ từng bước" title="Hướng dẫn – bấm để Bắp chỉ từng bước">${ic("circle-help", "size-4")}</button>`;
+const helpBtn = (cls = "") => typeof VIN_ON !== "undefined" && !VIN_ON ? "" : `<button type="button" data-act="vin-help" class="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border border-border-strong bg-surface text-muted hover:bg-button-hover hover:text-foreground ${cls}" aria-label="Hướng dẫn – Bắp chỉ từng bước" title="Hướng dẫn – bấm để Bắp chỉ từng bước">${ic("circle-help", "size-4")}</button>`;
 const dndGuide = () => "";   // dải 3 bước cũ: đã chuyển vào nút "?" (helpBtn) + hướng dẫn của Bắp
 const dndGuideOld = (steps, cls = "bg-background") => `<div class="mb-3 flex flex-wrap gap-x-5 gap-y-1.5 rounded-xl ${cls} px-3 py-2 text-xs sm:text-sm" data-dnd-guide>${steps.map((t, i) => `<span class="flex items-center gap-1.5"><span class="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">${i + 1}</span><span>${t}</span></span>`).join("")}<button type="button" data-act="dnd-demo" class="ml-auto inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs font-medium text-primary hover:bg-primary-light" title="Bàn tay làm mẫu một lần kéo thả">${ic("play", "size-3.5")}Xem làm mẫu</button></div>`;
 /** Thẻ rạp nhỏ: bấm để chọn rạp (act) và / hoặc là nơi thả (accept) */
@@ -96,21 +96,51 @@ function dndBind() {
   dndSync();
 }
 
+/** Kho phim đang ở "Toàn bộ rạp": mọi cặp [phim, rạp] cần đổi để phim phát hành (on) / ngừng (off) ở mọi rạp đang hoạt động */
+const phAllOn = () => isChainManager() && !!S.view.phAll;
+const phTodo = (ids, on) => ids.flatMap(id => CINEMAS.filter(x => x.active !== false && !!filmAt(x.id, id) !== on).map(x => [id, x.id]));
 /* ---------- Kho phim: kéo phim giữa "Trong kho" ↔ "Đang chiếu ở rạp", hoặc thả lên một thẻ rạp ---------- */
 DND.kinds.film = {
   name: id => film(id).title,
   aim(c) { const f = film(c.id), wc = workCinema();
+    if (c.zone === "col" && phAllOn()) { const on = c.zid === "on", n = phTodo([f.id], on).length;
+      return n ? { label: on ? `Thả để phát hành ${f.title} cho ${n} rạp còn thiếu` : `Thả để ngừng phát hành ${f.title} ở ${n} rạp` } : { noop: true, label: on ? `${f.title} đã chiếu ở mọi rạp` : `${f.title} không chiếu ở rạp nào` }; }
     if (c.zone === "col") { const on = c.zid === "on"; if (on === !!filmAt(wc.id, f.id)) return { noop: true, label: on ? `${f.title} đang chiếu ở ${wc.name} rồi` : `${f.title} chưa chiếu ở ${wc.name}` };
       return { label: on ? `Thả để phát hành ${f.title} ở ${wc.name}` : `Thả để ngừng phát hành ${f.title} ở ${wc.name}` }; }
     if (c.zone === "cin") { if (c.zid === "*") { const n = CINEMAS.filter(x => x.active !== false && !filmAt(x.id, f.id)).length; return n ? { label: `Thả để phát hành ${f.title} cho ${n} rạp còn thiếu` } : { noop: true, label: `${f.title} đã chiếu ở mọi rạp` }; }
       return filmAt(c.zid, f.id) ? { noop: true, label: `${f.title} đã chiếu ở ${cinema(c.zid).name}` } : { label: `Thả để phát hành ${f.title} cho ${cinema(c.zid).name}` }; }
     return null; },
   async drop(c) { const f = film(c.id), wc = workCinema();
+    if (c.zone === "col" && phAllOn()) { const on = c.zid === "on", todo = phTodo([f.id], on);
+      if (!on && !confirm(`Ngừng phát hành ${f.title} ở cả ${todo.length} rạp? Suất đã xếp vẫn chiếu.`)) return;
+      let n = 0; for (const [id, cid] of todo) if (await bdDistribute(id, cid, on, true)) n++; return toast(`${f.title}: ${on ? "đã phát hành thêm" : "đã ngừng"} ở ${n} rạp`); }
     if (c.zone === "cin" && c.zid === "*") { let n = 0; for (const x of CINEMAS.filter(x => x.active !== false && !filmAt(x.id, f.id))) if (await bdDistribute(f.id, x.id, true, true)) n++; return toast(`${f.title}: đã phát hành cho ${n} rạp`); }
     if (c.zone === "cin") return void await bdDistribute(f.id, c.zid, true);
     if (c.zid === "on") return void await bdDistribute(f.id, wc.id, true);
     const up = S.shows.filter(s => s.filmId === f.id && s.status !== "cancelled" && cinemaOf(s).id === wc.id && new Date(s.start) > new Date()).length;
     if (await bdDistribute(f.id, wc.id, false, true)) toast(`${f.title}: ngừng phát hành ở ${wc.name}${up ? ` · ${up} suất đã xếp vẫn chiếu` : ""}. Kéo lại sang cột Đang chiếu nếu lỡ tay`); },
+};
+
+/* ---------- Kho phim: kéo cả nhóm thể loại sang cột kia (phát hành / ngừng cả nhóm ở rạp đang chọn) hoặc thả vào "Tất cả rạp" ---------- */
+DND.kinds.fgenre = {
+  name: id => { const g = (DND.fg || {})[id]; return g ? `Nhóm ${g.name} (${g.ids.length} phim)` : "Nhóm phim"; },
+  aim(c) { const g = (DND.fg || {})[c.id], wc = workCinema(); if (!g || !g.ids.length) return null;
+    if (c.zone === "col" && phAllOn()) { if (c.zid === g.from) return { noop: true, label: "" }; const on = c.zid === "on", n = phTodo(g.ids, on).length;
+      return n ? { label: `Thả để ${on ? "phát hành" : "ngừng phát hành"} ${g.ids.length} phim ${g.name} ở mọi rạp (${n} lượt phim–rạp)` } : { noop: true, label: `Không có gì để đổi` }; }
+    if (c.zone === "col") { if (c.zid === g.from) return { noop: true, label: "" }; const on = c.zid === "on", n = g.ids.filter(id => !!filmAt(wc.id, id) !== on).length;
+      return n ? { label: `Thả để ${on ? "phát hành" : "ngừng phát hành"} ${n} phim ${g.name} ở ${wc.name}` } : { noop: true, label: `Cả nhóm ${g.name} ${on ? "đã chiếu" : "chưa chiếu"} ở ${wc.name}` }; }
+    if (c.zone === "cin" && c.zid === "*") { const n = g.ids.reduce((a, id) => a + CINEMAS.filter(x => x.active !== false && !filmAt(x.id, id)).length, 0);
+      return n ? { label: `Thả để phát hành ${g.ids.length} phim ${g.name} cho mọi rạp (${n} lượt còn thiếu)` } : { noop: true, label: `Nhóm ${g.name} đã chiếu ở mọi rạp` }; }
+    return null; },
+  async drop(c) { const g = DND.fg[c.id], wc = workCinema(); let n = 0;
+    if (c.zone === "cin") { for (const id of g.ids) for (const x of CINEMAS.filter(x => x.active !== false && !filmAt(x.id, id))) if (await bdDistribute(id, x.id, true, true)) n++; return toast(`Nhóm ${g.name}: đã phát hành thêm ${n} lượt phim–rạp`); }
+    if (phAllOn()) { const on = c.zid === "on", todo = phTodo(g.ids, on);
+      if (!on && !confirm(`Ngừng phát hành ${g.ids.length} phim ${g.name} ở MỌI rạp (${todo.length} lượt)? Suất đã xếp vẫn chiếu.`)) return;
+      for (const [id, cid] of todo) if (await bdDistribute(id, cid, on, true)) n++; return toast(`Nhóm ${g.name}: ${on ? "đã phát hành thêm" : "đã ngừng"} ${n} lượt phim–rạp`); }
+    const on = c.zid === "on", todo = g.ids.filter(id => !!filmAt(wc.id, id) !== on);
+    if (!on && !confirm(`Ngừng phát hành ${todo.length} phim ${g.name} ở ${wc.name}? Suất đã xếp vẫn chiếu; kéo lại sang cột Đang chiếu nếu lỡ tay.`)) return;
+    for (const id of todo) if (await bdDistribute(id, wc.id, on, true)) n++;
+    toast(`${on ? "Đã phát hành" : "Đã ngừng phát hành"} ${n} phim ${g.name} ở ${wc.name}`); },
 };
 
 /* ---------- Cơ sở & phòng: kéo một mẫu phòng thả vào cơ sở → mở trình thiết kế với mẫu đó ---------- */

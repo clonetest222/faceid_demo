@@ -49,7 +49,10 @@ const Remote = (() => {
       ]);
       for (const r of [gr, lg]) if (r.error) throw r.error;
       const sh = { data: shRows }, tk = { data: tkRows }, ids = sh.data.map(r => r.id);
-      const lk = { data: ids.length ? await all(() => sb.from("seat_locks").select("*").in("show_id", ids).order("show_id").order("seat")) : [] };
+      // mã suất nằm ngay trong URL (show_id=in.(…)): cả nghìn suất thì URL dài hơn giới hạn của cổng Supabase → 400 Bad Request, cả web rơi về ngoại tuyến.
+      // Chia lô 100 mã (URL ~2 KB), tải song song rồi gộp lại.
+      const lots = []; for (let i = 0; i < ids.length; i += 100) lots.push(ids.slice(i, i + 100));
+      const lk = { data: (await Promise.all(lots.map(part => all(() => sb.from("seat_locks").select("*").in("show_id", part).order("show_id").order("seat"))))).flat() };
       // suất kiểu cũ (phòng "R1", trước khi có chuỗi rạp) được ẩn khi đã có suất mang mã rạp; reset_demo xoá hẳn
       const legacy = r => !String(r.room_id).includes("-"), rowsSh = sh.data.some(r => !legacy(r)) ? sh.data.filter(r => !legacy(r)) : sh.data;
       S.shows = rowsSh.map(mapShow);

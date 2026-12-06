@@ -19,9 +19,21 @@ const POSTER_CARD = (f, { upcoming = false, cls = "" } = {}) => `<article class=
     ${upcoming ? `<span class="absolute bottom-2 left-2 rounded-md bg-[var(--ink)]/80 px-2 py-0.5 text-xs font-medium text-white backdrop-blur">${RELEASE_TXT(f)}</span>` : fmeta(f).hot ? `<span class="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-md bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">${ic("flame", "size-3")}Hot</span>` : ""}
   </button>
   <div class="min-w-0"><h3 class="line-clamp-1 text-sm font-semibold">${esc(f.title)}</h3><p class="line-clamp-1 text-xs text-muted">${esc(f.genre)} · ${f.dur} phút</p></div>
-  ${upcoming ? `<button type="button" class="${B.outline} min-h-9" data-act="remind" data-v="${f.id}">${ic("bell")}Nhắc tôi</button>`
-    : `<div class="flex gap-2"><button type="button" class="${B.primary} min-h-9 flex-1" data-act="film-book" data-v="${f.id}">${ic("ticket")}Đặt vé</button><button type="button" class="${B.icon} size-9 border border-border-strong bg-surface" data-act="film-detail" data-v="${f.id}" aria-label="Chi tiết ${esc(f.title)}">${ic("info")}</button></div>`}
+  <div class="flex gap-2" data-card-acts>${upcoming ? `<button type="button" class="${B.outline} h-10 min-w-0 flex-1 px-2 whitespace-nowrap" data-act="remind" data-v="${f.id}">${ic("bell")}Nhắc tôi</button>`
+    : `<button type="button" class="${B.primary} h-10 min-w-0 flex-1 px-2 whitespace-nowrap" data-act="film-book" data-v="${f.id}">${ic("ticket")}Đặt vé</button>`}<button type="button" class="${B.icon} border border-border-strong bg-surface" data-act="film-detail" data-v="${f.id}" aria-label="Chi tiết ${esc(f.title)}" title="Chi tiết phim">${ic("info")}</button></div>
 </article>`;
+
+/* Lọc phim phía khách, dùng chung trang chủ + Lịch chiếu: Tất cả / Đang chiếu / Sắp chiếu (S.view.mvSt) + nút lọc thể loại, độ tuổi (ffUI ns "mv"). */
+const mvSt = () => ["now", "soon"].includes(S.view.mvSt) ? S.view.mvSt : "all";
+function mvFilter(now, soon, searchHtml = "") {
+  const FF = ffUI("mv", [...now, ...soon], searchHtml, { cls: "", note: false }), ok = new Set(FF.films.map(f => f.id));
+  const nowF = now.filter(f => ok.has(f.id)), soonF = soon.filter(f => ok.has(f.id)), st = mvSt();
+  const cnt = n => `<span class="text-xs tabular-nums opacity-60">${n}</span>`;
+  const tabs = seg([["all", "Tất cả"], ["now", `Đang chiếu ${cnt(nowF.length)}`], ["soon", `Sắp chiếu ${cnt(soonF.length)}`]], st, "mv-st");
+  return { st, nowF, soonF, tabs, ff: FF.row, note: FF.note, n: FF.n };
+}
+const mvEmpty = () => card(emptyState("list-filter", "Không có phim khớp bộ lọc", "Đổi thể loại, độ tuổi hoặc bỏ lọc.", `<button type="button" class="${B.outline}" data-act="ff-clear" data-ns="mv">${ic("x")}Bỏ lọc</button>`));
+const mvGrid = list => `<div class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">${list.map(f => POSTER_CARD(f, { upcoming: true })).join("")}</div>`;
 
 /* ---------- Hero coverflow (theo mẫu "Voyage"): nền = ảnh phim đang chọn làm mờ, 5 poster xếp phối cảnh đối xứng,
    tiêu đề in hoa lớn đè lên thẻ giữa; kéo / vuốt xoay mượt có quán tính rồi tự hít vào thẻ gần nhất; mũi tên, chấm, phím ← →, tự chuyển 6 giây. ---------- */
@@ -181,18 +193,23 @@ function vHome() {
   const W = "w-[150px] shrink-0 sm:w-[168px] lg:w-[184px]";
   const strip = list => hscroll(list.join(""), "strip-home", "gap-3 sm:gap-4");
   const seeAll = `<a href="#/lich" class="inline-flex min-h-9 shrink-0 items-center gap-0.5 text-sm font-medium text-primary hover:underline">Xem tất cả${ic("chevron-right", "size-4")}</a>`;
-  const nowBlock = loading ? strip(Array.from({ length: 6 }, () => `<div class="skel aspect-[2/3] rounded-2xl ${W}"></div>`)) : showing.length ? strip(showing.map(f => POSTER_CARD(f, { cls: W }))) : card(emptyState("film", "Chưa có phim đang chiếu", "Quản lý chưa xếp lịch. Quay lại sau."));
-  const soonBlock = soon.length ? strip(soon.map(f => POSTER_CARD(f, { upcoming: true, cls: W }))) : card(emptyState("calendar", "Chưa có phim sắp chiếu", "Theo dõi để nhận thông báo khi có phim mới."));
+  // mỗi mục một nút lọc riêng (thể loại, độ tuổi): Đang chiếu = ns "hn", Sắp chiếu = ns "hs"
+  const FN = ffUI("hn", showing, "", { cls: "", note: false, right: true }), FS = ffUI("hs", soon, "", { cls: "", note: false, right: true });
+  const emptyF = ns => card(emptyState("list-filter", "Không có phim khớp bộ lọc", "Đổi thể loại, độ tuổi hoặc bỏ lọc.", `<button type="button" class="${B.outline}" data-act="ff-clear" data-ns="${ns}">${ic("x")}Bỏ lọc</button>`));
+  const noteRow = F => F.note ? `<div class="-mt-2 mb-3 w-fit max-w-full">${F.note}</div>` : "";
+  const nowBlock = loading ? strip(Array.from({ length: 6 }, () => `<div class="skel aspect-[2/3] rounded-2xl ${W}"></div>`)) : FN.films.length ? strip(FN.films.map(f => POSTER_CARD(f, { cls: W }))) : FN.n ? emptyF("hn") : card(emptyState("film", "Chưa có phim đang chiếu", "Quản lý chưa xếp lịch. Quay lại sau."));
+  const soonBlock = FS.films.length ? strip(FS.films.map(f => POSTER_CARD(f, { upcoming: true, cls: W }))) : FS.n ? emptyF("hs") : card(emptyState("calendar", "Chưa có phim sắp chiếu", "Theo dõi để nhận thông báo khi có phim mới."));
+  const headR = (F, more) => `<div class="flex shrink-0 items-center gap-3">${F.row}${more}</div>`;
   const body = `<h1 class="sr-only">CineVin – đặt vé xem phim online tại ${esc(c.name)} và 6 cơ sở khác</h1>
     ${coverflowHtml()}${quickBookHtml()}
-    <section class="mb-10" id="sec-dangchieu" data-rv="dangchieu" aria-labelledby="h-phim">${SECTION_HEAD(`<span id="h-phim">Phim đang chiếu</span>`, `Tại ${esc(c.name)} và toàn hệ thống · lịch 10 ngày tới`, seeAll)}${nowBlock}</section>
-    <section class="mb-10 scroll-mt-24" id="sec-sapchieu" data-rv="sapchieu" aria-labelledby="h-sapchieu">${SECTION_HEAD(`<span id="h-sapchieu">Phim sắp chiếu</span>`, "Đặt lịch nhắc để không bỏ lỡ suất đầu tiên", `<button type="button" data-act="soon-all" class="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-0.5 text-sm font-medium text-primary hover:underline">Xem tất cả${ic("chevron-right", "size-4")}</button>`)}${soonBlock}</section>
+    <section class="mb-10" id="sec-dangchieu" data-rv="dangchieu" aria-labelledby="h-phim">${SECTION_HEAD(`<span id="h-phim">Phim đang chiếu</span>`, `Tại ${esc(c.name)} và toàn hệ thống · lịch 10 ngày tới`, headR(FN, seeAll))}${noteRow(FN)}${nowBlock}</section>
+    <section class="mb-10 scroll-mt-24" id="sec-sapchieu" data-rv="sapchieu" aria-labelledby="h-sapchieu">${SECTION_HEAD(`<span id="h-sapchieu">Phim sắp chiếu</span>`, "Đặt lịch nhắc để không bỏ lỡ suất đầu tiên", headR(FS, `<button type="button" data-act="soon-all" class="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-0.5 text-sm font-medium text-primary hover:underline">Xem tất cả${ic("chevron-right", "size-4")}</button>`))}${noteRow(FS)}${soonBlock}</section>
     <section class="mb-10" data-rv="uudai" aria-labelledby="h-uudai">${SECTION_HEAD(`<span id="h-uudai">Ưu đãi và tiện ích</span>`, "Những thứ làm CineVin khác rạp thường")}
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-rv-kids>${PERKS.map(([i, t, d, k]) => `<article class="mo-lift mo-glow flex gap-3 rounded-2xl border border-border bg-surface p-4"><span class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-light text-primary">${ic(i, "size-5")}</span><div class="min-w-0"><p class="text-xs font-medium uppercase tracking-wide text-muted">${k}</p><h3 class="mt-0.5 font-semibold">${t}</h3><p class="mt-1 text-pretty text-sm text-muted">${d}</p></div></article>`).join("")}</div></section>
     <section class="mb-6 overflow-hidden rounded-3xl bg-[var(--ink)] text-white" data-rv="cach" aria-labelledby="h-cach">
       <div class="grid gap-6 p-6 sm:grid-cols-[1.1fr_1fr] sm:items-center sm:p-10">
         <div><p class="text-xs font-medium uppercase tracking-wide text-white/60">Mua vé trong 1 phút</p><h2 id="h-cach" class="mt-1 text-2xl font-bold">Ba bước là có vé</h2>
-          <ol class="mt-5 grid gap-4" data-rv-kids>${[["Chọn phim và suất", "Lịch 10 ngày tại 7 cơ sở, lọc theo rạp hoặc theo phim."], ["Chọn ghế và thanh toán", "Sơ đồ ghế thời gian thực, giữ ghế 5 phút, giá tự áp theo tuổi đã xác thực."], ["Quét QR vào rạp", "QR đổi mỗi 15 giây trong Vé của tôi, không cần đổi vé in."]].map(([t, d], i) => `<li class="flex gap-3"><span class="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground">${i + 1}</span><div><p class="font-semibold">${t}</p><p class="text-sm text-white/70">${d}</p></div></li>`).join("")}</ol>
+          <ol class="mt-5 grid gap-4" data-rv-kids>${[["Chọn phim và suất", "Lịch 10 ngày tại 7 cơ sở, lọc theo rạp hoặc theo phim."], ["Chọn ghế và thanh toán", "Sơ đồ ghế thời gian thực, ghế được giữ 5 phút ở bước thanh toán, giá tự áp theo tuổi đã xác thực."], ["Quét QR vào rạp", "QR đổi mỗi 15 giây trong Vé của tôi, không cần đổi vé in."]].map(([t, d], i) => `<li class="flex gap-3"><span class="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground">${i + 1}</span><div><p class="font-semibold">${t}</p><p class="text-sm text-white/70">${d}</p></div></li>`).join("")}</ol>
           <div class="mt-6 flex flex-wrap gap-2"><a href="#/lich" class="${B.primary} min-h-11 px-5">${ic("calendar-days")}Xem lịch chiếu</a>${Auth.user ? "" : `<a href="#/dangky" class="${BTN} min-h-11 border border-white/30 bg-white/10 text-white hover:bg-white/20">Tạo tài khoản</a>`}</div></div>
         <img src="${HOME_IMG("1478720568477-152d9b164e26")}" alt="Phòng chiếu CineVin" loading="lazy" class="aspect-[4/3] w-full rounded-2xl object-cover">
       </div></section>`;
@@ -275,7 +292,7 @@ function bookHtml() {
     <div data-bk-days>${lab("Ngày")}<div class="flex flex-wrap gap-2" data-seg="bk-day">${days.slice(0, 14).map(d => { const x = new Date(d), on = d === day, wk = x.getDay() === 0 || x.getDay() === 6, top = dayLabel(x).startsWith("Hôm") ? "Hôm nay" : dayLabel(x).startsWith("Ngày mai") ? "Ngày mai" : ["CN", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"][x.getDay()];
       return `<button type="button" data-act="bk-day" data-v="${esc(d)}" aria-pressed="${on}" title="${dayLabel(x)}" class="grid h-12 w-[64px] cursor-pointer place-content-center rounded-xl border text-center leading-none ${on ? "border-primary bg-primary text-primary-foreground" : "border-border-strong bg-surface hover:bg-button-hover"}"><span class="text-[11px] ${on ? "text-primary-foreground/85" : wk ? "text-primary" : "text-muted"}">${top}</span><span class="mt-1 text-sm font-semibold tabular-nums">${ddmm(x)}</span></button>`; }).join("")}</div></div>
     <div data-bk-times>${lab(`Giờ chiếu · ${esc(cinema(cid).name.replace("CineVin ", ""))} · ${dayLabel(day)}`)}<div class="flex flex-wrap gap-2">${times.map(s => timeChip(s).replace('data-act="pick-show"', 'data-act="bk-time"')).join("")}</div></div>
-    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3"><p class="text-xs text-muted">Bấm một giờ chiếu để sang chọn ghế. Ghế được giữ 5 phút.</p><button type="button" class="${B.ghost} min-h-9 px-2" data-act="bk-full" data-v="${f.id}">Xem lịch đầy đủ</button></div>`;
+    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3"><p class="text-xs text-muted">Bấm một giờ chiếu để sang chọn ghế. Ghế được giữ 5 phút khi bạn sang bước thanh toán.</p><button type="button" class="${B.ghost} min-h-9 px-2" data-act="bk-full" data-v="${f.id}">Xem lịch đầy đủ</button></div>`;
 }
 function bookRefresh() { if (!BOOK.sheet) return; BOOK.sheet.set(bookHtml()); const x = $("[data-m=close]", BOOK.sheet.el); if (x) x.onclick = BOOK.sheet.close; if (typeof moSegSlide === "function") moSegSlide(); if (typeof vinFollow === "function") vinFollow(); }
 function bookSheet(fid) {

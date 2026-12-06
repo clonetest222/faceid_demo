@@ -11,7 +11,9 @@ const BD_SNAP = 5;   // phút
 /** 14 ngày tới; ngày xa hơn được chọn ở ô Ngày của trang Suất chiếu thì thêm một ô ở cuối để vẫn xem / xếp được ngày đó */
 const bdDays = () => { const a = Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + i); return dayKey(d); }), x = S.view.bdDay; if (x && !a.includes(x) && new Date(x) > new Date(a[13])) a.push(x); return a; };
 const bdDay = () => bdDays().includes(S.view.bdDay) ? S.view.bdDay : dayKey(new Date());
-const bdShows = (cid, day) => S.shows.filter(s => s.status !== "cancelled" && showDayKey(s) === day && cinemaOf(s).id === cid);
+const bdShows = (cid, day) => S.shows.filter(s => s.status !== "cancelled" && showDayKey(s) === day && (cid === "*" || cinemaOf(s).id === cid));   // "*" = toàn bộ rạp
+/** Quản lý chuỗi chọn "Toàn bộ rạp" ở Suất chiếu: lưới hiện phòng của mọi rạp, chia theo rạp */
+const bdIsAll = () => isChainManager() && !!S.view.bdAll;
 /** Lưới co vừa màn hình (không cuộn ngang) khi màn đủ rộng và người dùng không bấm Phóng to */
 const bdFit = () => S.view.bdZoom !== "wide" && window.innerWidth >= 1024;
 /** Trục giờ của ngày: mặc định 8:00 → 1:00 sáng hôm sau; tự nới theo suất sớm / muộn hơn và khi kéo sát mép trái / phải (BD.ext) */
@@ -28,16 +30,52 @@ function bdCheck(roomId, s0, e0, except) {
   const r = room(roomId); if (!r) return "Không thấy phòng";
   if (r.active === false) return "Phòng đang tạm ngưng";
   if (s0 < new Date()) return "Giờ này đã qua";
+  if (except && room(except.roomId) && room(except.roomId).cinemaId !== r.cinemaId) return "Không chuyển suất sang rạp khác – thả trong phòng của cùng rạp";
   if (except && except.roomId !== roomId && S.tickets.some(t => t.showId === except.id && t.status !== "refunded")) return "Suất đã bán vé – chỉ đổi giờ, không đổi phòng";
   const c = S.shows.find(x => x.id !== (except && except.id) && x.status !== "cancelled" && x.roomId === roomId && new Date(x.start) < e0 && endOf(x) > s0);
   return c ? `Trùng suất ${hhmm(c.start)} ${film(c.filmId).title}` : "";
 }
 
+/** Nhóm phim theo thể loại: "Hài, Hoạt Hình" → có mặt ở nhóm Hài và nhóm Hoạt Hình; nhóm đông phim đứng trước */
+function bdGenres(films) {
+  const m = new Map(), cap = s => s.split(/\s+/).map(w => w ? w[0].toUpperCase() + w.slice(1) : w).join(" ");
+  films.forEach(f => { const gs = String(f.genre || "").split(",").map(x => x.trim()).filter(Boolean); (gs.length ? gs : ["Khác"]).forEach(g => { const k = fold(g); if (!m.has(k)) m.set(k, { key: k, name: cap(g), films: [] }); const x = m.get(k); if (!x.films.includes(f)) x.films.push(f); }); });
+  return [...m.values()].sort((a, b) => b.films.length - a.films.length || a.name.localeCompare(b.name, "vi"));
+}
+/** Xếp cả nhóm phim nối nhau trong một phòng từ giờ s0: gặp suất đang có thì nhảy qua sau suất đó, hết trục giờ thì dừng */
+function bdGenreChain(roomId, s0, ids, endMs) {
+  const r = room(roomId); if (!r) return { items: [], err: "Không thấy phòng" }; if (r.active === false) return { items: [], err: "Phòng đang tạm ngưng" };
+  if (s0 < new Date()) return { items: [], err: "Giờ này đã qua" };
+  const step = BD_SNAP * 60000, up = ms => Math.ceil(ms / step) * step, items = []; let t = +s0;
+  for (const id of ids) { const f = film(id); if (!f) continue; const need = (f.dur + 15) * 60000;
+    for (let g = 0; g < 60 && t + need <= endMs; g++) { const c = S.shows.find(x => x.status !== "cancelled" && x.roomId === roomId && +new Date(x.start) < t + need && +endOf(x) > t); if (!c) break; t = up(+endOf(c)); }
+    if (t + need > endMs) break; items.push({ filmId: id, s0: new Date(t), e0: new Date(t + need) }); t = up(t + need); }
+  return { items, err: items.length ? "" : "Không còn chỗ trống từ giờ này" };
+}
+
+/** Ô tìm + một nút lọc (icon) mở khung có 2 dropdown Thể loại / Độ tuổi. Dùng chung cho khay phim ở Suất chiếu (ns "bd") và Kho phim (ns "ph").
+    Trạng thái: S.view[ns+"Gf"], S.view[ns+"Rf"]; khung đang mở: BD.ff === ns. Trả về phim đã lọc + HTML hàng tìm kiếm. */
+function ffUI(ns, base, searchHtml, o = {}) {
+  const cls = o.cls == null ? "mb-1.5" : o.cls, inlineNote = o.note !== false;
+  const gf = S.view[ns + "Gf"] || "", rf = S.view[ns + "Rf"] || "", okG = f => !gf || String(f.genre || "").split(",").some(g => fold(g.trim()) === gf), okR = f => !rf || f.rating === rf;
+  const films = base.filter(f => okG(f) && okR(f)), open = BD.ff === ns;
+  const gList = bdGenres(base.filter(okR)), nF = (gf ? 1 : 0) + (rf ? 1 : 0), gName = gf ? ((gList.find(g => g.key === gf) || {}).name || gf) : "";
+  const pop = !open ? "" : `<div role="dialog" aria-label="Lọc phim" class="ov-dialog absolute ${o.right ? "left-0 sm:left-auto sm:right-0" : "left-0"} top-full z-40 mt-1 grid w-[260px] max-w-[92vw] gap-3 rounded-xl border border-border bg-surface-overlay p-3 shadow-popover">
+      ${field("Thể loại", selectBox(ns + "-gf", [["", "Mọi thể loại"], ...gList.map(g => [g.key, `${g.name} (${g.films.length})`]), ...(gf && !gList.some(g => g.key === gf) ? [[gf, `${gf} (0)`]] : [])], gf, { act: "ff-g", search: gList.length > 8, extra: `data-ns="${ns}"` }))}
+      ${field("Độ tuổi", selectBox(ns + "-rf", [["", "Mọi độ tuổi"], ...[["P", "mọi tuổi"], ["K", "cần người lớn đi cùng"], ["T13", "từ 13 tuổi"], ["T16", "từ 16 tuổi"], ["T18", "từ 18 tuổi"]].map(([r, l]) => [r, `${r} · ${l} (${base.filter(f => okG(f) && f.rating === r).length})`])], rf, { act: "ff-r", search: false, extra: `data-ns="${ns}"` }))}
+      <div class="flex items-center justify-between gap-2 border-t border-border pt-2"><button type="button" data-act="ff-clear" data-ns="${ns}" class="${B.ghost} min-h-8 px-2 text-xs" ${nF ? "" : "disabled"}>Bỏ lọc</button><button type="button" data-act="ff" data-ns="${ns}" class="${B.outline} min-h-8 px-3 text-xs">Xem ${films.length} phim</button></div></div>`;
+  const note = nF ? `<p class="flex min-w-0 items-center gap-1 text-[11px] text-muted"><span class="min-w-0 truncate">Đang lọc: <b class="text-foreground">${esc([gName, rf].filter(Boolean).join(" · "))}</b> · ${films.length} phim</span><button type="button" data-act="ff-clear" data-ns="${ns}" class="ml-auto shrink-0 cursor-pointer font-medium hover:text-foreground">Bỏ lọc</button></p>` : "";
+  const row = `<div class="relative ${cls}" data-ffwrap="${ns}"><div class="flex gap-1">${searchHtml}<button type="button" data-act="ff" data-ns="${ns}" data-ff-btn aria-haspopup="dialog" aria-expanded="${open}" title="Lọc theo thể loại, độ tuổi" aria-label="Lọc phim${nF ? ` (đang lọc ${nF})` : ""}" class="relative grid size-10 shrink-0 cursor-pointer place-items-center rounded-xl border ${nF || open ? "border-foreground" : "border-border-strong"} bg-surface hover:bg-item-hover">${ic("list-filter", "size-4")}${nF ? `<span class="absolute -right-1.5 -top-1.5 grid size-4 place-items-center rounded-full bg-foreground text-[10px] font-bold text-surface">${nF}</span>` : ""}</button></div>${pop}
+      ${inlineNote && note ? `<div class="mt-1">${note}</div>` : ""}</div>`;
+  return { films, gf, rf, row, note, n: nF };
+}
+
 /* ---------- vẽ ---------- */
 function bdBoardHtml() {
   const chain = isChainManager(), wc = workCinema(), day = bdDay(), now = new Date(), today = dayKey(now), fit = bdFit();
-  const { h0, span, hrs } = bdAxis(wc.id, day), pct = t => Math.max(0, Math.min(100, (hrs(t) - h0) / span * 100));
-  const rooms = roomsOf(wc.id), ss = bdShows(wc.id, day), st = dayStats(day, wc.id);
+  const ALL = bdIsAll(), cid = ALL ? "*" : wc.id, liveCins = CINEMAS.filter(c => c.active !== false);
+  const { h0, span, hrs } = bdAxis(cid, day), pct = t => Math.max(0, Math.min(100, (hrs(t) - h0) / span * 100));
+  const rooms = ALL ? liveCins.flatMap(c => roomsOf(c.id)) : roomsOf(wc.id), ss = bdShows(cid, day), st = dayStats(day, ALL ? "" : wc.id);
   const step = (n, t) => `<span class="flex items-center gap-1.5"><span class="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">${n}</span>${t}</span>`;
   const guide = `<div class="mb-3 flex flex-wrap gap-x-5 gap-y-1.5 rounded-xl bg-background px-3 py-2 text-xs sm:text-sm">${step(1, "Bấm chọn rạp")}${step(2, "<span><b>Kéo phim</b> thả vào phòng, đúng giờ</span>")}${step(3, "<span><b>Kéo suất</b>: trái / phải đổi giờ · phòng khác đổi phòng · thùng rác huỷ</span>")}<button type="button" data-act="dnd-demo" class="ml-auto inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs font-medium text-primary hover:bg-primary-light" title="Bàn tay làm mẫu một lần kéo thả">${ic("play", "size-3.5")}Xem làm mẫu</button></div>`;
   // ① thẻ rạp: tự xuống dòng (không cuộn ngang); cũng là nơi thả phim để phát hành
@@ -54,21 +92,34 @@ function bdBoardHtml() {
     return `<button type="button" data-act="bd-day" data-v="${esc(d)}" aria-pressed="${on}" title="${dayLabel(d)}" class="grid h-11 w-[52px] cursor-pointer place-items-center rounded-xl border text-center leading-none ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface hover:bg-item-hover"}"><span><span class="block text-[10px] ${on ? "" : we ? "text-primary" : "text-muted"}">${i === 0 ? "Hôm nay" : ["CN", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"][x.getDay()]}</span><span class="mt-0.5 block text-sm font-semibold tabular-nums">${ddmm(x)}</span></span></button>`; }).join("")}</div>`;
   // ② khay phim: lưới poster (máy tính: 2 cột dính bên trái, cuộn dọc; màn nhỏ: 4–6 cột phía trên, "Xem thêm")
   const q = (S.view.bdQ || "").trim().toLowerCase(), all = S.films.filter(f => f.active !== false);
-  const playing = new Set(S.shows.filter(s => s.status !== "cancelled" && cinemaOf(s).id === wc.id && endOf(s) > now).map(s => s.filmId)); if (BD.pick) playing.add(BD.pick);
+  const playing = new Set(S.shows.filter(s => s.status !== "cancelled" && (ALL || cinemaOf(s).id === wc.id) && endOf(s) > now).map(s => s.filmId)); if (BD.pick) playing.add(BD.pick);
   const flt = q ? "all" : S.view.bdFilter === "all" || !playing.size ? "all" : "playing";
-  const films = all.filter(f => q ? [f.title, f.genre, f.rating].join(" ").toLowerCase().includes(q) : flt === "all" || playing.has(f.id)).sort((a, b) => (playing.has(b.id) ? 1 : 0) - (playing.has(a.id) ? 1 : 0));
-  const tile = (f, k) => { const here = filmAt(wc.id, f.id), on = BD.pick === f.id;
+  const base = all.filter(f => q ? [f.title, f.genre, f.rating].join(" ").toLowerCase().includes(q) : flt === "all" || playing.has(f.id)).sort((a, b) => (playing.has(b.id) ? 1 : 0) - (playing.has(a.id) ? 1 : 0));
+  const FF = ffUI("bd", base, searchBox("bd-q", "Tìm phim…", S.view.bdQ, "min-w-0 flex-1")), gf = FF.gf, films = FF.films, searchRow = FF.row;
+  const tile = (f, k) => { const here = ALL || filmAt(wc.id, f.id), on = BD.pick === f.id;
     return `<button type="button" data-act="bd-pick" data-id="${f.id}" data-bd-film="${f.id}" aria-pressed="${on}" title="${esc(f.title)} · ${f.rating} · ${f.dur} phút – kéo thả vào một phòng (hoặc bấm để cầm rồi bấm vào phòng)${here ? "" : " · chưa phát hành ở rạp này: thả vào phòng sẽ tự phát hành"}" class="bd-film ${k >= 7 && !S.view.bdMore ? "hidden lg:block" : "block"} min-w-0 rounded-lg border p-1 text-left ${on ? "border-primary bg-primary-light ring-2 ring-primary/60" : "border-transparent hover:border-border-strong hover:bg-item-hover"} ${here ? "" : "opacity-55"}">
       <span class="relative block aspect-[2/3] overflow-hidden rounded-md bg-secondary">${f.img ? `<img src="${f.img}" alt="" loading="lazy" draggable="false" class="pointer-events-none size-full object-cover">` : `<span class="grid size-full place-items-center text-muted">${ic("film", "size-5")}</span>`}<span class="absolute left-0 top-0 origin-top-left scale-75">${rate(f.rating)}</span>${on ? `<span class="absolute inset-x-0 bottom-0 bg-primary px-1 py-0.5 text-center text-[10px] font-semibold text-primary-foreground">Đang cầm</span>` : here ? "" : `<span class="absolute inset-x-0 bottom-0 bg-black/70 px-1 py-0.5 text-center text-[10px] text-white">Chưa phát hành</span>`}</span>
       <span class="mt-0.5 line-clamp-2 min-h-[2.4em] text-[10px] font-medium leading-tight">${esc(f.title)}</span></button>`; };
   const addTile = `<button type="button" data-act="bd-film-new" title="${chain ? "Thêm một phim mới vào kho – lưu xong phim được cầm sẵn để đặt vào phòng" : "Xem tất cả phim trong kho để phát hành thêm cho rạp này"}" class="bd-add group block min-w-0 cursor-pointer rounded-lg border border-transparent p-1 text-left"><span class="grid aspect-[2/3] place-items-center rounded-md border-2 border-dashed border-foreground/25 text-muted transition-colors group-hover:border-primary group-hover:bg-primary-light group-hover:text-primary">${ic("plus", "size-6")}</span><span class="mt-0.5 block min-h-[2.4em] text-[10px] font-medium leading-tight text-muted group-hover:text-primary">Thêm phim</span></button>`;
   const fbtn = (v, l) => `<button type="button" data-act="bd-filter" data-v="${v}" aria-pressed="${flt === v}" class="h-7 flex-1 cursor-pointer whitespace-nowrap rounded-lg px-1.5 text-[11px] ${flt === v ? "bg-foreground font-medium text-surface" : "text-muted hover:bg-item-hover"}">${l}</button>`;
-  const tray = `<aside class="min-w-0 lg:sticky lg:top-20" data-bd-tray>
+  // chia theo thể loại (một phim nhiều thể loại thì có mặt ở mỗi nhóm); đang tìm thì hiện danh sách phẳng như cũ
+  const groups = bdGenres(films); BD.genres = Object.fromEntries(groups.map(g => [g.key, { name: g.name, ids: g.films.map(f => f.id) }])); const gOpen = S.view.bdGen || (S.view.bdGen = groups[0] ? { [groups[0].key]: 1 } : {});   // lần đầu / vừa đổi bộ lọc: mở nhóm đông nhất
+  const gHead = g => { const on = !!gOpen[g.key];
+    return `<button type="button" data-act="bd-gen" data-v="${esc(g.key)}" data-bd-genre="${esc(g.key)}" aria-expanded="${on}" title="Bấm để ${on ? "thu gọn" : "mở"} · kéo cả nhóm thả vào một phòng = xếp liền ${g.films.length} phim ${esc(g.name)} nối nhau" class="bd-genre flex w-full cursor-grab items-center gap-1.5 rounded-lg border border-border bg-surface px-2 py-1.5 text-left text-[13px] font-medium hover:border-border-strong hover:bg-item-hover">${ic("grip-vertical", "size-3.5 shrink-0 text-muted")}<span class="min-w-0 flex-1 truncate">${esc(g.name)}</span><span class="rounded-full bg-secondary px-1.5 text-[11px] tabular-nums text-muted">${g.films.length}</span>${ic("chevron-right", `size-4 shrink-0 text-muted transition-transform ${on ? "rotate-90" : ""}`)}</button>`; };
+  const shown = gf ? groups.filter(g => g.key === gf) : groups, grouped = !q && shown.length > 0;   // đang lọc thể loại → chỉ còn đúng nhóm đó (vẫn kéo cả nhóm được)
+  if (gf && shown[0]) gOpen[gf] = 1;
+  const list = grouped
+    ? `<div class="grid gap-1.5 lg:max-h-[calc(100vh-265px)] lg:content-start lg:overflow-y-auto lg:pr-1" data-bd-films>
+        <button type="button" data-act="bd-film-new" class="flex min-h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-foreground/20 text-xs font-medium text-muted hover:border-primary hover:bg-primary-light hover:text-primary">${ic("plus", "size-4")}Thêm phim</button>
+        ${shown.map(g => `<div data-bd-group="${esc(g.key)}">${gHead(g)}${gOpen[g.key] ? `<div class="mt-1 grid grid-cols-4 gap-1 sm:grid-cols-6 lg:grid-cols-3">${g.films.map(f => tile(f, 0)).join("")}</div>` : ""}</div>`).join("")}</div>`
+    : `<div class="grid grid-cols-4 gap-1 sm:grid-cols-6 lg:max-h-[calc(100vh-265px)] lg:grid-cols-3 lg:content-start lg:overflow-y-auto lg:pr-1" data-bd-films>${addTile}${films.map(tile).join("")}${films.length ? "" : `<p class="col-span-full py-4 text-sm text-muted">Không có phim khớp.</p>`}</div>
+      ${films.length > 7 ? `<button type="button" class="${B.ghost} mt-1 min-h-9 w-full text-xs lg:hidden" data-act="bd-more">${S.view.bdMore ? "Thu gọn" : `Xem thêm ${films.length - 7} phim`}</button>` : ""}`;
+  const tray = `<aside class="relative z-20 min-w-0 lg:sticky lg:top-20" data-bd-tray>
       <p class="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted">Phim · kéo vào phòng</p>
-      ${searchBox("bd-q", "Tìm phim…", S.view.bdQ, "mb-1.5 w-full")}
+      ${searchRow}
       <div class="mb-1.5 flex gap-1 rounded-xl border border-border bg-surface p-0.5">${fbtn("playing", `Đang chiếu ${playing.size}`)}${fbtn("all", `Tất cả ${all.length}`)}</div>
-      <div class="grid grid-cols-4 gap-1 sm:grid-cols-6 lg:max-h-[calc(100vh-265px)] lg:grid-cols-3 lg:content-start lg:overflow-y-auto lg:pr-1" data-bd-films>${addTile}${films.map(tile).join("")}${films.length ? "" : `<p class="col-span-3 py-4 text-sm text-muted">Không có phim khớp.</p>`}</div>
-      ${films.length > 7 ? `<button type="button" class="${B.ghost} mt-1 min-h-9 w-full text-xs lg:hidden" data-act="bd-more">${S.view.bdMore ? "Thu gọn" : `Xem thêm ${films.length - 7} phim`}</button>` : ""}</aside>`;
+      ${grouped ? `<p class="mb-1.5 text-[11px] leading-snug text-muted">Kéo tên thể loại vào phòng để xếp cả nhóm nối nhau.</p>` : ""}
+      ${list}</aside>`;
   // ③ lưới phòng × giờ: vừa bề rộng (suất = ô poster) hoặc phóng to (cuộn ngang, có tên phim)
   const hours = Array.from({ length: span + 1 }, (_, i) => h0 + i), lw = fit ? "w-[104px]" : "w-32";
   const nowLine = day === today && hrs(now) >= h0 && hrs(now) <= h0 + span ? `<span class="pointer-events-none absolute inset-y-0 z-[4] w-0.5 bg-primary" style="left:${pct(now)}%"></span>` : "";
@@ -78,18 +129,26 @@ function bdBoardHtml() {
     return fit
       ? `<button type="button" data-act="show-info" data-show="${s.id}" data-bd-show="${s.id}" ${past ? 'data-bd-fixed="1"' : ""} title="${tip}" class="bd-show absolute inset-y-1 z-[3] overflow-hidden rounded-lg border bg-secondary text-left ${frame}" style="${pos}">${f.img ? `<img src="${f.img}" alt="" loading="lazy" draggable="false" class="pointer-events-none absolute inset-0 size-full object-cover">` : `<span class="absolute inset-x-1 top-1 line-clamp-2 text-[10px] font-medium leading-tight">${esc(f.title)}</span>`}<span class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-1 pb-0.5 pt-4 text-[11px] font-semibold leading-tight text-white tabular-nums">${hhmm(s.start)}<span class="block text-[10px] font-normal opacity-90">${fill}%</span></span>${tk ? `<span class="absolute right-0.5 top-0.5 size-2 rounded-full bg-success ring-1 ring-white" title="Đã bán vé"></span>` : ""}</button>`
       : `<button type="button" data-act="show-info" data-show="${s.id}" data-bd-show="${s.id}" ${past ? 'data-bd-fixed="1"' : ""} title="${tip}" class="bd-show absolute inset-y-1.5 z-[3] flex items-center gap-1.5 overflow-hidden rounded-lg border bg-surface px-1.5 text-left ${frame}" style="${pos}">${poster(f, "h-11 w-8 shrink-0 pointer-events-none")}<span class="min-w-0"><span class="block truncate text-xs font-medium">${esc(f.title)}</span><span class="flex items-center gap-1 truncate text-[11px] tabular-nums text-muted">${hhmm(s.start)} · ${fill}%${tk ? ic("ticket", "size-3 text-success") : ""}</span></span></button>`; };
-  const plan = bdPlanOf(wc.id, day), busy = BD.planBusy;
+  const plan = ALL ? [] : bdPlanOf(wc.id, day), busy = BD.planBusy;
   // suất đề xuất: cùng khuôn với thẻ suất thật (poster nhỏ + tên phim + giờ) nhưng viền đứt, nền hồng nhạt; bấm để bỏ
   const planBlock = (x, k) => { const f = film(x.filmId), end = new Date(x.s0 + f.dur * 60000), pos = `left:${pct(x.s0)}%;width:${pct(x.e0) - pct(x.s0)}%`;
     const head = `<button type="button" data-act="bd-plan-drop" data-k="${k}" data-bd-plan="${k}" ${busy ? "disabled" : ""} title="Đề xuất: ${esc(f.title)} · ${hhmm(x.s0)}–${hhmm(end)} · ước ${Math.round(x.fill * 100)}% ghế · ${vnd(Math.round(x.rev / 1000) * 1000)} – bấm để bỏ suất này khỏi đề xuất"`;
     return fit
       ? `${head} class="bd-plan absolute inset-y-1 z-[2] cursor-pointer overflow-hidden rounded-lg border-2 border-dashed border-primary bg-surface text-left" style="${pos}">${f.img ? `<img src="${f.img}" alt="" loading="lazy" draggable="false" class="pointer-events-none absolute inset-0 size-full object-cover opacity-60">` : ""}<span class="absolute inset-x-0 bottom-0 bg-surface/90 px-1 py-0.5 leading-tight"><span class="block text-[11px] font-semibold tabular-nums text-primary">${hhmm(x.s0)}</span><span class="block truncate text-[10px] font-medium">${esc(f.title)}</span></span></button>`
       : `${head} class="bd-plan absolute inset-y-1.5 z-[2] flex cursor-pointer items-center gap-1.5 overflow-hidden rounded-lg border-2 border-dashed border-primary bg-surface px-1.5 text-left" style="${pos}">${poster(f, "h-11 w-8 shrink-0 pointer-events-none")}<span class="min-w-0"><span class="block truncate text-xs font-medium">${esc(f.title)}</span><span class="block truncate text-[11px] tabular-nums text-primary">${hhmm(x.s0)} · ước ${Math.round(x.fill * 100)}%</span></span></button>`; };
-  const lane = r => { const off = r.active === false;
-    return `<div class="flex border-b border-border last:border-0"><button type="button" data-act="room-edit" data-id="${r.id}" title="${esc(r.name)} – bấm để mở trình thiết kế phòng" class="sticky left-0 z-[7] ${lw} shrink-0 cursor-pointer border-r border-border bg-surface px-2 py-2 text-left hover:bg-item-hover"><span class="block truncate text-sm font-medium leading-tight">${esc(r.name)}</span><span class="block truncate text-[11px] text-muted">${off ? `<span class="text-warning">Tạm ngưng</span>` : `${r.rows * r.cols - (r.blocked || []).length} ghế · ${esc(r.kind)}`}</span></button><div class="bd-lane relative h-[68px] min-w-0 flex-1 ${off ? "bd-off" : ""}" data-bd-lane="${r.id}" ${off ? 'data-off="1"' : ""} style="--bd-span:${span}">${ss.filter(s => s.roomId === r.id).map(block).join("")}${plan.map((x, k) => x.roomId === r.id ? planBlock(x, k) : "").join("")}${BD.draft && BD.draft.roomId === r.id ? `<div class="bd-draft${BD.draft.bad ? " bad" : ""}" data-bd-draft style="left:${pct(BD.draft.s0)}%;width:${pct(BD.draft.e0) - pct(BD.draft.s0)}%">${BD.draft.bad ? "Trùng giờ" : "Suất mới"}</div>` : ""}${nowLine}</div></div>`; };
-  const grid = `<div class="${fit ? "overflow-hidden" : "overflow-x-auto"} rounded-xl border border-border bg-surface" data-bd-scroll data-bd-mode="${fit ? "fit" : "wide"}"><div class="${fit ? "" : "min-w-[1500px]"}" data-bd-board data-h0="${h0}" data-span="${span}" data-day="${esc(day)}" data-cinema="${wc.id}">
+  const lane = (r, withCin) => { const off = r.active === false;
+    return `<div class="flex border-b border-border last:border-0"><button type="button" data-act="room-edit" data-id="${r.id}" title="${esc(r.name)} – bấm để mở trình thiết kế phòng" class="sticky left-0 z-[7] ${lw} shrink-0 cursor-pointer border-r border-border bg-surface px-2 py-2 text-left hover:bg-item-hover"><span class="block truncate text-sm font-medium leading-tight">${esc(r.name)}</span><span class="block truncate text-[11px] text-muted">${withCin === true ? `${r.cinemaId} · ` : ""}${off ? `<span class="text-warning">Tạm ngưng</span>` : `${r.rows * r.cols - (r.blocked || []).length} ghế · ${esc(r.kind)}`}</span></button><div class="bd-lane relative h-[68px] min-w-0 flex-1 ${off ? "bd-off" : ""}" data-bd-lane="${r.id}" ${off ? 'data-off="1"' : ""} style="--bd-span:${span}">${ss.filter(s => s.roomId === r.id).map(block).join("")}${plan.map((x, k) => x.roomId === r.id ? planBlock(x, k) : "").join("")}${BD.draft && BD.draft.roomId === r.id ? `<div class="bd-draft${BD.draft.bad ? " bad" : ""}" data-bd-draft style="left:${pct(BD.draft.s0)}%;width:${pct(BD.draft.e0) - pct(BD.draft.s0)}%">${BD.draft.bad ? "Trùng giờ" : "Suất mới"}</div>` : ""}${nowLine}</div></div>`; };
+  // phòng không có suất nào trong ngày: ẩn gọn vào một dòng, bấm để hiện (đang cầm phim hoặc cả rạp trống thì hiện hết để còn chỗ xếp)
+  const used = r => ss.some(s => s.roomId === r.id) || plan.some(x => x.roomId === r.id) || (BD.draft && BD.draft.roomId === r.id);
+  const empty = rooms.filter(r => !used(r)), allEmpty = empty.length === rooms.length, forced = allEmpty || !!BD.pick;
+  const vis = forced ? rooms : rooms.filter(used), open = !!S.view.bdEmpty;
+  const emptyRow = !empty.length || forced ? "" : `<div data-bd-empty-group><button type="button" data-act="bd-empty" data-bd-empty aria-expanded="${open}" aria-controls="bd-empty-list" title="${open ? "Thu gọn" : "Mở"} danh sách phòng chưa có lịch chiếu" class="sticky left-0 flex w-full cursor-pointer items-center gap-2 ${open ? "border-b border-border" : ""} bg-background px-3 py-2 text-left text-sm font-medium hover:bg-item-hover"><span class="grid size-6 shrink-0 place-items-center rounded-md border border-border bg-surface transition-transform ${open ? "rotate-90" : ""}">${ic("chevron-right", "size-4")}</span><span>Phòng chưa có lịch chiếu</span><span class="rounded-full bg-secondary px-2 py-0.5 text-[11px] tabular-nums text-muted">${empty.length}</span>${open ? "" : `<span class="min-w-0 flex-1 truncate text-xs font-normal text-muted">${esc(empty.map(r => (ALL ? r.cinemaId + " " : "") + r.name).join(" · "))}</span>`}<span class="ml-auto shrink-0 text-xs font-normal text-muted">${open ? "Thu gọn" : "Mở danh sách"}</span></button>${open ? `<div id="bd-empty-list">${empty.map(r => lane(r, ALL)).join("")}</div>` : ""}</div>`;
+  // toàn bộ rạp: mỗi rạp một dòng tiêu đề (bấm "Chỉ xem rạp này" để về một rạp), dưới là các phòng đang có suất của rạp đó
+  const cinHeads = !ALL ? "" : liveCins.map(c => { const rs = vis.filter(r => r.cinemaId === c.id); if (!rs.length) return ""; const s = dayStats(day, c.id);
+    return `<div class="sticky left-0 flex items-center gap-2 border-b border-border bg-background px-3 py-1.5 text-xs" data-bd-cin-head="${c.id}"><span class="rounded bg-secondary px-1.5 font-mono text-[11px]">${c.id}</span><b class="text-sm">${esc(c.name.replace("CineVin ", ""))}</b><span class="min-w-0 truncate text-muted">${esc(c.city)} · ${s.ss.length} suất · ${s.fill}% ghế</span><button type="button" data-dz="bpick" data-v="${c.id}" class="ml-auto shrink-0 cursor-pointer rounded-md px-2 py-0.5 font-medium text-muted hover:bg-item-hover hover:text-foreground">Chỉ xem rạp này</button></div>${rs.map(lane).join("")}`; }).join("");
+  const grid = `<div class="${fit ? "overflow-hidden" : "overflow-x-auto"} rounded-xl border border-border bg-surface" data-bd-scroll data-bd-mode="${fit ? "fit" : "wide"}"><div class="${fit ? "" : "min-w-[1500px]"}" data-bd-board data-h0="${h0}" data-span="${span}" data-day="${esc(day)}" data-cinema="${cid}">
       <div class="flex border-b border-border"><div class="sticky left-0 z-[7] ${lw} shrink-0 border-r border-border bg-surface px-2 py-1.5 text-[11px] text-muted">Phòng</div><div class="relative h-7 min-w-0 flex-1 overflow-hidden">${hours.slice(0, -1).map((h, i) => `<span class="absolute top-1.5 pl-1 text-[11px] tabular-nums text-muted" style="left:${i / span * 100}%">${h % 24}h</span>`).join("")}</div></div>
-      ${rooms.length ? rooms.map(lane).join("") : `<div class="p-6 text-center text-sm text-muted">Rạp này chưa có phòng chiếu – bấm <b>Thêm phòng</b> bên dưới.</div>`}</div></div>`;
+      ${rooms.length ? (ALL ? cinHeads : vis.map(lane).join("")) + emptyRow : `<div class="p-6 text-center text-sm text-muted">Rạp này chưa có phòng chiếu – bấm <b>Thêm phòng</b> bên dưới.</div>`}</div></div>`;
   const undoTxt = BD.undo ? (BD.undo.t === "add" ? "Bỏ suất vừa thêm" : BD.undo.t === "batch" ? `Bỏ ${BD.undo.ids.length} suất vừa tự xếp` : BD.undo.t === "readd" ? `Xếp lại ${BD.undo.items.length} suất vừa huỷ` : "Trả suất về chỗ cũ") : "Hoàn tác";
   // thanh đề xuất: tình trạng "đang có đề xuất chờ quyết" – một nút chính (thêm), hai nút phụ
   const ps = BD.plan && plan.length ? BD.plan.stats : null;
@@ -98,14 +157,14 @@ function bdBoardHtml() {
       <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0"><button type="button" class="${B.ghost} min-h-9 px-3" data-act="bd-plan-cancel" ${busy ? "disabled" : ""}>Bỏ đề xuất</button><button type="button" class="${B.outline} min-h-9 px-3" data-act="bd-plan-again" ${busy ? "disabled" : ""}>Xếp cách khác</button><button type="button" class="${B.primary} min-h-9 px-3" data-act="bd-plan-apply" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? `Đang thêm ${busy.done}/${busy.total}…` : `Thêm ${plan.length} suất này`}</button></div></div>`;
   const tools = `<div class="mt-3 flex flex-wrap items-stretch gap-2"><div data-bd-trash class="bd-trash flex min-h-11 min-w-[200px] flex-1 items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border-strong px-3 text-sm text-muted">${ic("trash-2", "size-5")}<span>Thùng rác – kéo suất vào đây để huỷ</span></div>
       <button type="button" class="${B.outline} min-h-11 px-3" data-act="bd-undo" ${BD.undo ? "" : "disabled"}>${ic("undo-2")}${undoTxt}</button>
-      <button type="button" class="${B.outline} min-h-11 px-3" data-act="bd-copy" ${ss.length ? "" : "disabled"} title="Tạo lại toàn bộ suất của ngày này cho ngày kế tiếp (bỏ qua suất trùng)">${ic("copy")}Chép sang ngày kế</button>
-      ${Auth.user.role === "quanly" ? `<button type="button" class="${B.outline} min-h-11 px-3" data-act="room-new" data-cinema="${wc.id}">${ic("plus")}Thêm phòng</button>` : ""}
-      <button type="button" class="${BTN} min-h-11 bg-[var(--danger-bg)] px-3 text-[var(--danger)] disabled:opacity-50" data-act="bd-cancel-all" ${ss.some(s => new Date(s.start) > now) && !busy ? "" : "disabled"} title="Huỷ mọi suất chưa chiếu của ${esc(wc.name)} trong ngày ${ddmm(day)} – có hỏi lại trước khi huỷ">${ic("calendar-x")}Huỷ toàn bộ</button></div>`;
+      ${ALL ? "" : `<button type="button" class="${B.outline} min-h-11 px-3" data-act="bd-copy" ${ss.length ? "" : "disabled"} title="Tạo lại toàn bộ suất của ngày này cho ngày kế tiếp (bỏ qua suất trùng)">${ic("copy")}Chép sang ngày kế</button>`}
+      ${Auth.user.role === "quanly" && !ALL ? `<button type="button" class="${B.outline} min-h-11 px-3" data-act="room-new" data-cinema="${wc.id}">${ic("plus")}Thêm phòng</button>` : ""}
+      ${ALL ? "" : `<button type="button" class="${BTN} min-h-11 bg-[var(--danger-bg)] px-3 text-[var(--danger)] disabled:opacity-50" data-act="bd-cancel-all" ${ss.some(s => new Date(s.start) > now) && !busy ? "" : "disabled"} title="Huỷ mọi suất chưa chiếu của ${esc(wc.name)} trong ngày ${ddmm(day)} – có hỏi lại trước khi huỷ">${ic("calendar-x")}Huỷ toàn bộ</button>`}</div>`;
   const zoomBtn = window.innerWidth >= 1024 ? `<button type="button" class="${B.ghost} min-h-8 px-2 text-xs" data-act="bd-zoom" title="${fit ? "Phóng to trục giờ để chỉnh từng 5 phút (sẽ cuộn ngang)" : "Thu lưới giờ vừa màn hình, không cuộn ngang"}">${ic(fit ? "zoom-in" : "minimize-2", "size-3.5")}${fit ? "Phóng to" : "Vừa màn hình"}</button>` : "";
   return card(`<div class="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 class="flex items-center gap-2 text-lg font-semibold">Xếp lịch bằng kéo thả${typeof helpBtn === "function" ? helpBtn() : ""}</h2><span class="text-sm text-muted">${chain ? `${CINEMAS.length} rạp · ${cities().length} tỉnh/thành` : esc(wc.name)}</span></div>
-    ${cinemasRow}${dayRow}
-    <div class="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[192px_minmax(0,1fr)] lg:items-start" data-bd-zone>${tray}
-      <div class="min-w-0"><div class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1"><p class="text-sm font-medium">${esc(wc.name.replace("CineVin ", ""))} · ${dayLabel(day)}</p><span class="flex flex-wrap items-center justify-end gap-2"><span class="text-xs text-muted tabular-nums">${st.ss.length} suất · ${st.sold}/${st.cap} ghế · ${st.fill}% · ${vnd(st.rev)}</span>${zoomBtn}<button type="button" class="${B.outline} min-h-9 px-3" data-act="bd-smart" ${plan.length || busy ? "disabled" : ""} title="Tự lấp các khoảng trống của ngày này: phim đông khách vào phòng lớn và giờ cao điểm, suất nối sát nhau, mỗi phim đang phát hành đều có suất. Chỉ là đề xuất – bạn xem rồi mới thêm.">${ic("sparkles")}Tự xếp thông minh</button></span></div>${planBar}${grid}${tools}
+    ${typeof dzBoardCtrl === "function" ? "" : cinemasRow + dayRow}
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start" data-bd-zone>${tray}
+      <div class="min-w-0"><div class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1"><p class="text-sm font-medium">${ALL ? `Toàn bộ ${liveCins.length} rạp` : esc(wc.name.replace("CineVin ", ""))} · ${dayLabel(day)}</p><span class="flex flex-wrap items-center justify-end gap-2"><span class="text-xs text-muted tabular-nums">${st.ss.length} suất · ${st.sold}/${st.cap} ghế · ${st.fill}% · ${vnd(st.rev)}</span>${zoomBtn}${ALL ? "" : `<button type="button" class="${B.outline} min-h-9 px-3" data-act="bd-smart" ${plan.length || busy ? "disabled" : ""} title="Tự lấp các khoảng trống của ngày này: phim đông khách vào phòng lớn và giờ cao điểm, suất nối sát nhau, mỗi phim đang phát hành đều có suất. Chỉ là đề xuất – bạn xem rồi mới thêm.">${ic("sparkles")}Tự xếp thông minh</button>`}</span></div>${planBar}${grid}${tools}
         </div></div>`);
 }
 
@@ -150,7 +209,11 @@ function bdDrop(d) { if (!d || !d.target) return; BD.chain = (BD.chain || Promis
 async function bdDropNow(d) {
   const t = d.target; for (let i = 0; BD.busy && i < 150; i++) await new Promise(r => setTimeout(r, 80)); BD.busy = true;
   try {
-    if (d.kind === "film") {
+    if (d.kind === "genre") { if (t.type !== "lane") return; if (t.err) return toast(t.err, "bad"); const ids = []; let skip = 0;
+      for (const x of t.items) { const id = await bdAddShow(x.filmId, t.room, x.s0, true); id ? ids.push(id) : skip++; }
+      BD.undo = ids.length ? { t: "batch", ids } : null; BD.pick = null; if (ids.length) BD.landed = ids[0];
+      toast(`Đã xếp ${ids.length} phim ${d.name} vào ${room(t.room).name}${skip ? ` · bỏ qua ${skip} suất máy chủ từ chối` : ""}`, skip && !ids.length ? "bad" : ""); }
+    else if (d.kind === "film") {
       if (t.type === "lane") { if (t.err) return toast(t.err, "bad"); const id = await bdAddShow(d.id, t.room, t.s0); if (id) { BD.undo = { t: "add", id }; BD.pick = null; BD.landed = id; toast(`Đã thêm suất ${film(d.id).title} · ${hhmm(t.s0)} · ${room(t.room).name}`); } }
       else if (t.type === "cinema") { if (filmAt(t.cid, d.id)) toast(`${film(d.id).title} đã phát hành ở ${cinema(t.cid).name} rồi`); else await bdDistribute(d.id, t.cid, true); }
       else if (t.type === "trash") { const cid = workCinema().id; if (!filmAt(cid, d.id)) toast("Phim này chưa phát hành ở rạp đang chọn"); else await bdDistribute(d.id, cid, false); }
@@ -285,17 +348,22 @@ function bdTimeAt(lane, x, ctx, durMin, grabMin = 0, exceptId = null) {
   return new Date(d0 + min * 60000);
 }
 function bdClearMarks() { $$(".bd-over").forEach(x => x.classList.remove("bd-over")); $$(".bd-preview").forEach(x => x.remove()); }
-function bdEnd() { const d = BD.drag; BD.drag = null; if (d && d.timer) clearInterval(d.timer); bdClearMarks(); document.body.classList.remove("bd-dragging"); $$(".bd-ghost").forEach(x => x.remove()); $$(".bd-src").forEach(x => x.classList.remove("bd-src")); return d; }
+function bdEnd() { const d = BD.drag; BD.drag = null; if (d && d.timer) clearInterval(d.timer); bdClearMarks(); document.body.classList.remove("bd-dragging", "bd-drag-genre"); $$(".bd-ghost").forEach(x => x.remove()); $$(".bd-src").forEach(x => x.classList.remove("bd-src")); return d; }
 /** Cập nhật đích + khung xem trước theo vị trí con trỏ */
 function bdAim(d, x, y) {
   const ctx = bdCtx(); if (!ctx) return; d.target = null; d.lx = x; d.ly = y; let over = null, pv = null;
   const el = document.elementFromPoint(x, y), lane = el && el.closest("[data-bd-lane]"), trash = el && el.closest("[data-bd-trash]"), cin = el && el.closest("[data-bd-cinema]");
-  const sh = d.kind === "show" ? show(d.id) : null, f = d.kind === "film" ? film(d.id) : film(sh.filmId), dur = f.dur + 15; let label = `${f.title} – thả vào một phòng`;
-  if (lane) { const s0 = bdTimeAt(lane, x, ctx, dur, d.grabMin || 0, sh && sh.id), e0 = new Date(s0.getTime() + dur * 60000), err = bdCheck(lane.dataset.bdLane, s0, e0, sh);
+  const sh = d.kind === "show" ? show(d.id) : null, f = d.kind === "film" ? film(d.id) : sh ? film(sh.filmId) : null, dur = f ? f.dur + 15 : 0; let label = f ? `${f.title} – thả vào một phòng` : `Nhóm ${d.name} · ${d.ids.length} phim – thả vào một phòng`;
+  if (lane && d.kind === "genre") { const d0 = new Date(ctx.day), s0 = bdTimeAt(lane, x, ctx, 0), ch = bdGenreChain(lane.dataset.bdLane, s0, d.ids, d0.getTime() + (ctx.h0 + ctx.span) * 3600e3);
+    d.target = { type: "lane", room: lane.dataset.bdLane, s0, err: ch.err, items: ch.items }; over = lane;
+    const a = ch.items.length ? ch.items[0].s0 : s0, z = ch.items.length ? ch.items[ch.items.length - 1].e0 : new Date(+s0 + 3600e3);
+    pv = { lane, bad: !!ch.err, left: ((a - d0) / 3600000 - ctx.h0) / ctx.span * 100 + "%", width: (z - a) / 3600000 / ctx.span * 100 + "%", text: ch.err || `${ch.items.length} phim · ${hhmm(a)} – ${hhmm(z)}` };
+    label = ch.err || `${d.name}: xếp ${ch.items.length}/${d.ids.length} phim nối nhau · ${hhmm(a)} – ${hhmm(z)} · ${room(lane.dataset.bdLane).name}`; }
+  else if (lane) { const s0 = bdTimeAt(lane, x, ctx, dur, d.grabMin || 0, sh && sh.id), e0 = new Date(s0.getTime() + dur * 60000), err = bdCheck(lane.dataset.bdLane, s0, e0, sh);
     d.target = { type: "lane", room: lane.dataset.bdLane, s0, err }; over = lane;
     const hrs = (s0 - new Date(ctx.day)) / 3600000; pv = { lane, bad: !!err, left: (hrs - ctx.h0) / ctx.span * 100 + "%", width: dur / 60 / ctx.span * 100 + "%", text: err || `${hhmm(s0)} – ${hhmm(new Date(s0.getTime() + f.dur * 60000))}` };
     label = err ? err : `${f.title} · ${hhmm(s0)} – ${hhmm(new Date(s0.getTime() + f.dur * 60000))} · ${room(lane.dataset.bdLane).name}`; }
-  else if (trash) { d.target = { type: "trash" }; over = trash; label = d.kind === "show" ? "Thả để HUỶ suất này" : "Thả để ngừng phát hành ở rạp này"; }
+  else if (trash && d.kind !== "genre") { d.target = { type: "trash" }; over = trash; label = d.kind === "show" ? "Thả để HUỶ suất này" : "Thả để ngừng phát hành ở rạp này"; }
   else if (cin && d.kind === "film") { d.target = { type: "cinema", cid: cin.dataset.bdCinema }; over = cin; label = filmAt(cin.dataset.bdCinema, d.id) ? `Đã phát hành ở ${cinema(cin.dataset.bdCinema).name}` : `Thả để phát hành cho ${cinema(cin.dataset.bdCinema).name}`; }
   if (d.over !== over) { if (d.over) d.over.classList.remove("bd-over"); d.over = over; } if (over && !over.classList.contains("bd-over")) over.classList.add("bd-over");
   if (!pv) { if (d.pv) { d.pv.remove(); d.pv = null; d.pvKey = ""; } }
@@ -320,12 +388,14 @@ function bdBind() {
   document.addEventListener("pointerdown", e => {
     if (e.button !== 0 || !e.target.closest) return; const zone = e.target.closest("[data-bd-zone]"); if (!zone) return;
     const fe = e.target.closest("[data-bd-film]"), se = e.target.closest("[data-bd-show]");
-    if (fe && e.pointerType !== "touch") BD.drag = { kind: "film", id: fe.dataset.bdFilm, x: e.clientX, y: e.clientY, started: false, src: fe };
+    const ge = e.target.closest("[data-bd-genre]"), gg = ge && BD.genres && BD.genres[ge.dataset.bdGenre];
+    if (gg && e.pointerType !== "touch") BD.drag = { kind: "genre", key: ge.dataset.bdGenre, name: gg.name, ids: gg.ids.slice(), x: e.clientX, y: e.clientY, started: false, src: ge };
+    else if (fe && e.pointerType !== "touch") BD.drag = { kind: "film", id: fe.dataset.bdFilm, x: e.clientX, y: e.clientY, started: false, src: fe };
     else if (se && !se.dataset.bdFixed) { const ctx = bdCtx(), lane = se.closest("[data-bd-lane]"), lr = lane.getBoundingClientRect(), br = se.getBoundingClientRect();
       BD.drag = { kind: "show", id: se.dataset.bdShow, x: e.clientX, y: e.clientY, started: false, src: se, grabMin: (e.clientX - br.left) / lr.width * ctx.span * 60 }; }
   });
   document.addEventListener("pointermove", e => { const d = BD.drag; if (!d) return;
-    if (!d.started) { if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 6) return; d.started = true; document.body.classList.add("bd-dragging"); if (d.src && document.body.contains(d.src)) d.src.classList.add("bd-src");
+    if (!d.started) { if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 6) return; d.started = true; document.body.classList.add("bd-dragging"); if (d.kind === "genre") document.body.classList.add("bd-drag-genre"); if (d.src && document.body.contains(d.src)) d.src.classList.add("bd-src");
       const g = document.createElement("div"); g.className = "bd-ghost"; document.body.appendChild(g); if (typeof DragFx !== "undefined") DragFx.start(d.src, d.x, d.y);
       d.timer = setInterval(() => { if (BD.drag === d && d.lx != null) bdAim(d, d.lx, d.ly); else clearInterval(d.timer); }, 160); }
     e.preventDefault(); bdAim(d, e.clientX, e.clientY); }, { passive: false });
@@ -344,3 +414,6 @@ function bdBind() {
   // đổi cỡ cửa sổ qua ngưỡng máy tính / điện thoại → vẽ lại để lưới chuyển giữa "vừa màn hình" và "cuộn ngang"
   addEventListener("resize", () => { const sc = $("[data-bd-scroll]"); if (sc && !BD.drag && (sc.dataset.bdMode === "fit") !== bdFit()) render(); }, { passive: true });   // so với lưới đang hiện, không nhớ trạng thái cũ
 }
+/* khung lọc phim: bấm ra ngoài hoặc Esc thì đóng */
+document.addEventListener("click", e => { if (!BD.ff || !e.target.closest || e.target.closest(`[data-ffwrap="${BD.ff}"]`)) return; BD.ff = ""; render(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && BD.ff) { const ns = BD.ff; BD.ff = ""; render(); const b = document.querySelector(`[data-ffwrap="${ns}"] [data-ff-btn]`); b && b.focus(); } });

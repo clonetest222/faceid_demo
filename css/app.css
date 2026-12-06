@@ -210,3 +210,55 @@ body.bd-dragging .dnd-src { pointer-events: none; }
 .dnd-can.dnd-over.dnd-bad[data-drop^="lane:"], .dnd-can.dnd-over.dnd-bad[data-drop^="cell:"] { outline-color: var(--error); }
 /* thùng rác chỉ nổi lên khi vật đang kéo bỏ vào đó được */
 body.bd-dragging .bd-trash[data-drop]:not(.dnd-can) { position: static; width: auto; min-height: 44px; transform: none; border-color: var(--border-strong); color: var(--muted); background: transparent; box-shadow: none; opacity: .45; }
+
+/* ===== Màu loại ghế (seatColor trong js/data.js) =====
+   4 loại mặc định cố định một màu ở mọi phòng: Thường xám · VIP vàng hổ phách · Ghế đôi hồng · Bảo trì viền đứt.
+   Loại tự tạo: --tc = mã RGB người tạo chọn (sinh trong <style id="seat-type-css">). */
+:root { --seat-std: #c4c4cc; --seat-vip: #e8a530; --seat-vip-bg: #fff6e0; --seat-vip-fg: #a35a00; --seat-cpl: #f472b6; --seat-cpl-bg: #fce7f3; --seat-cpl-fg: #be185d; --seat-sold: #6b6b75; --seat-sold-fg: #ffffff; }
+:root.dark { --seat-std: #4a4a54; --seat-vip: #d99a2b; --seat-vip-bg: #2b210c; --seat-vip-fg: #f3b155; --seat-cpl: #db2777; --seat-cpl-bg: #3b0a24; --seat-cpl-fg: #f9a8d4; --seat-sold: #5a5a64; --seat-sold-fg: #e4e4ea; }
+.stc { --c: var(--seat-std); --c-bg: var(--surface-hover); --c-fg: var(--foreground); }
+.stc-vip { --c: var(--seat-vip); --c-bg: var(--seat-vip-bg); --c-fg: var(--seat-vip-fg); }
+.stc-couple { --c: var(--seat-cpl); --c-bg: var(--seat-cpl-bg); --c-fg: var(--seat-cpl-fg); }
+.stc-c { --c: var(--tc); --c-bg: color-mix(in srgb, var(--tc) 14%, var(--surface)); --c-fg: color-mix(in srgb, var(--tc) 62%, var(--foreground)); }
+.stc.stc-seat { background-color: var(--surface); border-color: var(--c); color: var(--foreground); }
+.stc.stc-seat:hover:not(:disabled) { background-color: var(--c-bg); }
+.stc.stc-tool { background-color: var(--c-bg); border-color: var(--c); color: var(--c-fg); }
+.stc-std.stc-tool { background-color: var(--surface); }
+.stc.stc-dot { background-color: var(--surface); border-color: var(--c); color: var(--c-fg); }
+/* Bảo trì và loại tự tạo không bán: viền đứt, chữ mờ */
+.stc-blocked, .stc-ns { border-style: dashed !important; }
+.stc-blocked.stc-seat, .stc-blocked.stc-tool, .stc-blocked.stc-dot { background-color: var(--background); border-color: color-mix(in srgb, var(--muted) 70%, transparent); color: var(--muted); }
+/* Ghế đã bán: nền xám đậm + dấu ×, đọc rõ cả nền sáng lẫn tối */
+.seat-sold { background-color: var(--seat-sold) !important; border-color: var(--seat-sold) !important; color: var(--seat-sold-fg) !important; }
+
+/* hero tràn 100vw (gồm cả thanh cuộn dọc) → cắt phần thừa, không sinh cuộn ngang; clip không phá sticky */
+#app:has(.cf-hero){overflow-x:clip}
+
+/* ---------- Bản đồ cơ sở (bảng Chọn rạp) ---------- */
+.vn-map { display: block; width: 100%; height: auto; border-radius: 0.9rem; font-family: inherit; }
+.vn-map .m-sea { fill: color-mix(in srgb, var(--foreground) 4%, var(--surface)); }
+.vn-map .m-near { fill: color-mix(in srgb, var(--foreground) 11%, var(--surface)); }
+.vn-map .m-land { fill: var(--surface); stroke: color-mix(in srgb, var(--foreground) 45%, transparent); stroke-width: .8; stroke-linejoin: round; }
+.vn-map .m-isle { fill: color-mix(in srgb, var(--foreground) 55%, transparent); }
+.vn-map .m-isle-label, .vn-map .m-sea-label { fill: var(--muted); font-size: 10.5px; font-weight: 500; }
+.vn-map .m-sea-label { font-style: italic; }
+.vn-map .m-route { fill: none; stroke: var(--muted); stroke-width: 1.1; stroke-dasharray: 3 3; stroke-linecap: round; opacity: .5;
+  animation: vnFade .6s ease-out var(--d, 0ms) both, vnFlow 1.4s linear infinite; }
+.vn-map .m-route.is-sel { stroke: var(--primary); stroke-width: 1.6; opacity: 1; }
+.vn-map .m-run { fill: var(--primary); }
+.vn-map .m-pin { cursor: pointer; outline: none; transform-box: fill-box; transform-origin: center; animation: vnPop .45s cubic-bezier(.2,.9,.3,1.4) var(--d, 0ms) both; }
+.vn-map .m-hit { fill: transparent; stroke: transparent; stroke-width: 1.5; }
+.vn-map .m-pin:focus-visible .m-hit { stroke: var(--foreground); }
+.vn-map .m-dot { fill: var(--foreground); stroke: var(--surface); stroke-width: 1.5; transition: r .2s; }
+.vn-map .m-pin:hover .m-dot { r: 6; }
+.vn-map .m-pin.is-home .m-dot { fill: var(--primary); }
+.vn-map .m-pulse { fill: var(--primary); transform-box: fill-box; transform-origin: center; animation: vnPulse 1.8s ease-out infinite; }
+.vn-map .m-label { fill: var(--foreground); font-size: 13px; font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+.vn-map .m-n { fill: var(--muted); font-weight: 500; }
+.vn-map .m-pin.is-sel .m-label { font-weight: 700; }
+.vn-map .m-pin.is-sel .m-dot { stroke: var(--primary); stroke-width: 2; }
+@keyframes vnFade { from { opacity: 0; } }
+@keyframes vnFlow { to { stroke-dashoffset: -12; } }
+@keyframes vnPop { from { opacity: 0; transform: scale(.3); } }
+@keyframes vnPulse { 0% { opacity: .45; transform: scale(.35); } 100% { opacity: 0; transform: scale(1.5); } }
+@media (prefers-reduced-motion: reduce) { .vn-map .m-route, .vn-map .m-pin, .vn-map .m-pulse { animation: none; } .vn-map .m-pulse { opacity: .18; } }

@@ -265,20 +265,38 @@ function setSeatTypes(list) { for (const k in SEAT_TYPES) delete SEAT_TYPES[k]; 
 setSeatTypes(SEAT_TYPE_DEFAULTS);
 const seatTypeList = () => Object.values(SEAT_TYPES).filter(t => t.active !== false).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
 const seatType = id => SEAT_TYPES[id] || SEAT_TYPES.std;
-/** Màu loại ghế → lớp CSS: sơ đồ khách (seat), nút công cụ (tool), chú giải (dot) */
-const SEAT_COLORS = {
-  gray: { seat: "bg-surface border-border-strong text-foreground hover:bg-button-hover", tool: "border-border-strong bg-surface", dot: "border-border-strong bg-surface" },
-  amber: { seat: "bg-surface border-warning/60 text-foreground hover:bg-warning-bg", tool: "border-warning/60 bg-warning-bg text-warning", dot: "border-warning/60 bg-surface" },
-  rose: { seat: "bg-surface border-[var(--primary)]/50 text-foreground hover:bg-primary-light", tool: "border-[var(--primary)]/50 bg-primary-light text-primary", dot: "border-[var(--primary)]/50 bg-surface" },
-  sky: { seat: "bg-surface border-sky-400 text-foreground hover:bg-sky-50 dark:hover:bg-sky-950", tool: "border-sky-400 bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300", dot: "border-sky-400 bg-surface" },
-  violet: { seat: "bg-surface border-violet-400 text-foreground hover:bg-violet-50 dark:hover:bg-violet-950", tool: "border-violet-400 bg-violet-50 text-violet-700 dark:bg-violet-950 dark:text-violet-300", dot: "border-violet-400 bg-surface" },
-  green: { seat: "bg-surface border-success/60 text-foreground hover:bg-success-bg", tool: "border-success/60 bg-success-bg text-success", dot: "border-success/60 bg-surface" },
-  orange: { seat: "bg-surface border-orange-400 text-foreground hover:bg-orange-50 dark:hover:bg-orange-950", tool: "border-orange-400 bg-orange-50 text-orange-700 dark:bg-orange-950 dark:text-orange-300", dot: "border-orange-400 bg-surface" },
-};
-const seatColor = (t, part) => (SEAT_COLORS[t.color] || SEAT_COLORS.gray)[part];
-/** Màu ghế trong phòng 3D theo màu loại ghế quản lý đặt (tông nhung tối để giữ không khí rạp; "gray" = nhung đỏ mặc định). */
-const SEAT_HEX_3D = { gray: "#7a1f24", amber: "#8a5a16", rose: "#8c2460", sky: "#1f5f8f", violet: "#5b3a8f", green: "#2f6b4a", orange: "#9a4a14" };
-const seat3dHex = t => SEAT_HEX_3D[t && t.color] || SEAT_HEX_3D.gray;
+/* ---------- màu loại ghế ----------
+   4 loại mặc định (Thường, VIP, Ghế đôi, Bảo trì) CỐ ĐỊNH một màu ở mọi phòng, mọi màn – không lấy theo dữ liệu máy chủ
+   (máy chủ từng lưu "Thường" = violet nên ghế thường cả chuỗi thành tím ở sơ đồ khách và 3D, còn trình thiết kế vẫn xám).
+   Loại tự tạo: mã màu RGB #rrggbb người tạo chọn; dữ liệu cũ dạng tên màu (sky, violet…) đổi sang mã tương ứng.
+   Lớp CSS ở css/app.css (.stc-*); loại tự tạo lấy màu qua biến --tc sinh trong <style id="seat-type-css">. */
+const SEAT_BUILTIN_IDS = ["std", "vip", "couple", "blocked"];
+const SEAT_FIXED_HEX = { std: "#8b8b95", vip: "#f59e0b", couple: "#ec4899", blocked: "#8b8b95" };
+const SEAT_LEGACY_HEX = { gray: "#8b8b95", amber: "#f59e0b", rose: "#ec4899", sky: "#0ea5e9", violet: "#8b5cf6", green: "#16a34a", orange: "#f97316" };
+const isBuiltinSeat = t => !!t && SEAT_BUILTIN_IDS.includes(t.id);
+/** Mã màu #rrggbb của một loại ghế (loại mặc định: màu cố định) */
+const seatHex = t => { if (isBuiltinSeat(t)) return SEAT_FIXED_HEX[t.id]; const c = String((t && t.color) || ""); return /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : SEAT_LEGACY_HEX[c] || SEAT_LEGACY_HEX.sky; };
+let seatCssKey = "";
+function seatTypeCss() {
+  if (typeof document === "undefined") return;
+  const cs = Object.values(SEAT_TYPES).filter(t => !isBuiltinSeat(t)), key = cs.map(t => t.id + seatHex(t)).join();
+  if (key === seatCssKey && document.getElementById("seat-type-css")) return; seatCssKey = key;
+  let el = document.getElementById("seat-type-css"); if (!el) { el = document.createElement("style"); el.id = "seat-type-css"; document.head.appendChild(el); }
+  el.textContent = cs.map(t => `.stc-x-${t.id}{--tc:${seatHex(t)}}`).join("\n");
+}
+/** Màu loại ghế → lớp CSS: ghế trên sơ đồ (seat), nút công cụ / thẻ (tool), ô chú giải (dot) */
+function seatColor(t, part) {
+  t = t || SEAT_TYPES.std;
+  if (isBuiltinSeat(t)) return `stc stc-${t.id} stc-${part}`;
+  seatTypeCss(); return `stc stc-c stc-x-${t.id} stc-${part}${t.sellable === false ? " stc-ns" : ""}`;
+}
+/** Màu ghế trong phòng 3D: loại mặc định giữ tông nhung cố định; loại tự tạo = màu RGB đã chọn, làm tối thành tông nhung để giữ không khí rạp */
+const SEAT_HEX_3D = { std: "#7a1f24", vip: "#8a5a16", couple: "#8c2460", blocked: "#2a2729" };
+function seat3dHex(t) {
+  if (t && SEAT_HEX_3D[t.id]) return SEAT_HEX_3D[t.id];
+  const h = seatHex(t), v = [1, 3, 5].map(i => Math.round(parseInt(h.slice(i, i + 2), 16) * .55));
+  return "#" + v.map(x => x.toString(16).padStart(2, "0")).join("");
+}
 const SEAT_ICONS = ["crown", "heart", "sofa", "armchair", "users", "star", "gem", "sparkles", "baby", "accessibility", "wrench", "ban"];
 /** Loại ghế của một ghế: sơ đồ theo ghế (011) → mảng 009 → hàng VIP (006) → thường. Loại đã xoá → thường. */
 function seatKind(r, sid) {
@@ -349,7 +367,10 @@ function checkOrder(sh, assigns) {
 }
 
 /* ---------- ghế & giữ chỗ ---------- */
-function seatState(showId, sid) { const s = S.seats[showId]?.[sid]; if (!s) return null; if (s.st === "held" && new Date(s.until) < new Date()) { delete S.seats[showId][sid]; return null; } return s; }
+/* Đồng hồ máy khách có thể nhanh hơn máy chủ vài giây: ghế người khác giữ chỉ coi là "hết hạn" sau hạn giữ + HOLD_GRACE,
+   để sơ đồ không báo trống trước khi máy chủ thật sự nhả (bấm thanh toán lúc đó sẽ bị từ chối). */
+const HOLD_GRACE = 5000;
+function seatState(showId, sid) { const s = S.seats[showId]?.[sid]; if (!s) return null; if (s.st === "held" && new Date(s.until).getTime() + HOLD_GRACE < Date.now()) { delete S.seats[showId][sid]; return null; } return s; }
 /** Chỉ có giá trị trong lúc vẽ một trang (app.js đặt rồi xoá): nhớ kết quả tính theo suất để không đếm lại hàng trăm ghế nhiều lần */
 let RENDER_MEMO = null;
 const showDayKey = s => { const m = RENDER_MEMO; if (!m) return dayKey(s.start); let v = m.dk.get(s.id); if (v === undefined) m.dk.set(s.id, v = dayKey(s.start)); return v; };
@@ -357,7 +378,42 @@ function freeSeats(s) { const m = RENDER_MEMO; if (m) { const v = m.free.get(s.i
 function freeSeatsNow(s) { const r = room(s.roomId); let n = 0; for (let i = 0; i < r.rows; i++) for (let j = 0; j < r.cols; j++) { const sid = seatId(i, j); if (!isBlocked(r, sid) && !seatState(s.id, sid)) n++; } return n; }
 const capacity = s => { const m = RENDER_MEMO; if (m) { const v = m.cap.get(s.roomId); if (v !== undefined) return v; } const r = room(s.roomId), n = r.rows * r.cols - (r.blocked || []).filter(sid => { const i = sid.charCodeAt(0) - 65, j = +sid.slice(1) - 1; return i < r.rows && j < r.cols; }).length; if (m) m.cap.set(s.roomId, n); return n; };
 const soldCount = s => Object.values(S.seats[s.id] || {}).filter(x => x.st === "sold").length;
-function releaseDraft(msg) { const d = S.draft; if (!d) return; if (ON()) Remote.rpc("release_hold", { p_hold: d.id }).catch(() => {}); d.seats.forEach(sid => { const s = S.seats[d.showId]?.[sid]; if (s && s.st === "held" && s.by === d.id) delete S.seats[d.showId][sid]; }); S.draft = null; if (msg) toast(msg); }
+/* Giữ ghế CHỈ ở bước thanh toán. Lúc chọn trên sơ đồ, ghế chỉ nằm trong đơn nháp trên máy (d.seats, d.until = null) – người khác vẫn thấy trống.
+   Bấm "Tiếp tục thanh toán" → draftHold() gọi hold_seat cho cả đơn (d.until = hạn giữ, đồng hồ 5 phút chạy từ đây).
+   Quay lại sơ đồ → draftUnhold() nhả giữ, vẫn nhớ ghế đã chọn. */
+let DRAFT_HOLDING = false;
+/** Giữ toàn bộ ghế của đơn nháp trên máy chủ. true = giữ đủ. Ghế vừa bị người khác lấy → nhả phần đã giữ, bỏ ghế đó (cả nhóm ghế đôi) khỏi đơn, trả false. */
+async function draftHold() {
+  const d = S.draft; if (!d || !d.seats.length || !show(d.showId)) return false;
+  if (d.until && new Date(d.until) > new Date()) return true;
+  if (DRAFT_HOLDING) return false; DRAFT_HOLDING = true;
+  try {
+    const until = new Date(Date.now() + S.params.holdMin * 60000).toISOString(); let bad = null, taken = false, n = 0;
+    for (const sid of d.seats.slice()) { const ok = await call("hold_seat", { p_show: d.showId, p_seat: sid, p_hold: d.id, p_until: until }); if (!ok) { bad = sid; taken = ok === false; break; } n++; }
+    if (S.draft !== d || bad) {   // đơn đã bị huỷ trong lúc chờ máy chủ, hoặc có ghế không giữ được → nhả phần đã giữ
+      if (n && ON()) Remote.rpc("release_hold", { p_hold: d.id }).catch(() => {});
+      if (S.draft === d && taken) { const grp = seatGroups(room(show(d.showId).roomId)).get(bad) || [bad]; d.seats = d.seats.filter(s => !grp.includes(s)); d.assign = null; save(); toast(`Ghế ${grp.join(", ")} vừa có người khác giữ – chọn ghế khác`, "bad"); }
+      return false;
+    }
+    d.until = until; d.seats.forEach(sid => { (S.seats[d.showId] ||= {})[sid] = { st: "held", by: d.id, until }; }); save(); return true;
+  } finally { DRAFT_HOLDING = false; }
+}
+/** Nhả các ghế đơn nháp đang giữ trên máy chủ nhưng vẫn nhớ lựa chọn (khách quay lại sơ đồ để đổi ghế) */
+function draftUnhold() {
+  const d = S.draft; if (!d || !d.until) return;
+  if (ON()) Remote.rpc("release_hold", { p_hold: d.id }).catch(() => {});
+  d.seats.forEach(sid => { const s = S.seats[d.showId]?.[sid]; if (s && s.st === "held" && s.by === d.id) delete S.seats[d.showId][sid]; });
+  d.until = null;
+}
+/** Ghế đang chọn (chưa giữ) mà người khác vừa giữ / mua → bỏ khỏi đơn nháp, cả nhóm ghế đôi. Trả về các ghế bị bỏ. */
+function draftPrune() {
+  const d = S.draft; if (!d || d.until || !d.seats.length || !show(d.showId)) return [];
+  const groups = seatGroups(room(show(d.showId).roomId)), drop = new Set();
+  d.seats.forEach(sid => { const s = seatState(d.showId, sid); if (s && s.by !== d.id) (groups.get(sid) || [sid]).forEach(m => drop.add(m)); });
+  if (!drop.size) return [];
+  d.seats = d.seats.filter(sid => !drop.has(sid)); d.assign = null; return [...drop];
+}
+function releaseDraft(msg) { const d = S.draft; if (!d) return; if (ON() && (d.until || DRAFT_HOLDING)) Remote.rpc("release_hold", { p_hold: d.id }).catch(() => {}); d.seats.forEach(sid => { const s = S.seats[d.showId]?.[sid]; if (s && s.st === "held" && s.by === d.id) delete S.seats[d.showId][sid]; }); S.draft = null; if (msg) toast(msg); }
 setInterval(() => {
   const d = S.draft; if (!d || !d.until) return; const left = new Date(d.until) - new Date();
   if (left <= 0) { releaseDraft("Hết thời gian giữ ghế – ghế đã được nhả"); log("hold", "Nhả ghế quá hạn đơn " + d.id); save(); go("lich"); return; }
@@ -368,7 +424,7 @@ setInterval(() => {
 setInterval(() => {
   const ids = [S.draft && S.draft.showId, S.view.pos && S.view.pos.showId].filter(Boolean), now = Date.now();
   let changed = false;
-  ids.forEach(id => { const m = S.seats[id] || {}; for (const sid in m) if (m[sid].st === "held" && new Date(m[sid].until).getTime() < now) { delete m[sid]; changed = true; } });
+  ids.forEach(id => { const m = S.seats[id] || {}; for (const sid in m) if (m[sid].st === "held" && new Date(m[sid].until).getTime() + HOLD_GRACE < now) { delete m[sid]; changed = true; } });
   if (changed && typeof scheduleRender === "function") scheduleRender();
 }, 1000);
 const endOf = s => s.end ? new Date(s.end) : new Date(new Date(s.start).getTime() + (film(s.filmId).dur + 15) * 60000);

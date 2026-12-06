@@ -5,7 +5,7 @@ const ROUTES = {
   home: { roles: ["khach"], view: () => vHome() }, chitiet: { roles: ["khach"], view: () => vChiTiet() },
   lich: { roles: ["khach"], view: () => vLich() }, ghe: { roles: ["khach"], view: () => vGhe() }, thanhtoan: { roles: ["khach"], view: () => vThanhToan() },
   ve: { roles: ["khach"], view: () => vVe() }, doan: { roles: ["khach"], view: () => vDoan() }, taikhoan: { roles: ["khach"], view: () => vTaiKhoan() }, tracuu: { roles: ["khach"], view: () => vTraCuu() },
-  tongquan: { roles: ["quanly"], view: () => vTongQuan() }, suat: { roles: ["quanly"], view: () => vSuat() }, soat: { roles: ["nhanvien", "quanly"], view: () => vSoat() },
+  tongquan: { roles: ["quanly"], view: () => vTongQuan() }, gon: { roles: ["quanly"], view: () => vGon() }, suat: { roles: ["quanly"], view: () => vSuat() }, soat: { roles: ["nhanvien", "quanly"], view: () => vSoat() },
   quay: { roles: ["nhanvien", "quanly"], view: () => vQuay() }, kiemthu: { roles: ["quanly"], view: () => vKiemThu() }, quyen: { roles: ["quanly"], view: () => vQuyen() },
   coso: { roles: ["quanly", "kythuat"], view: () => vCoSo() }, phong: { roles: ["quanly", "kythuat"], view: () => vPhongThietKe() }, phim: { roles: ["quanly"], view: () => vPhim() }, baocao: { roles: ["quanly"], view: () => vBaoCao() },
   nhansu: { roles: ["quanly"], view: () => vNhanSu() }, calam: { roles: ["nhanvien", "kythuat", "phucvu", "quanly"], view: () => vCaLam() },
@@ -35,6 +35,9 @@ function render() {
   Theme.bind();   // kênh đồng bộ sáng/tối giữa các thiết bị của tài khoản đang đăng nhập (đổi tài khoản / kết nối lại → gắn lại)
   const app = $("#app"), user = Auth.user;
   let r = routeName();
+  // giữ ghế chỉ ở bước thanh toán: về lại sơ đồ (nút lùi của trình duyệt…) → nhả giữ, vẫn nhớ ghế đã chọn; mở thẳng trang thanh toán khi chưa giữ → về sơ đồ
+  if (r === "ghe" && S.draft && S.draft.until && !DRAFT_HOLDING) { draftUnhold(); save(); }
+  if (r === "thanhtoan" && S.draft && S.draft.seats.length && !S.draft.until) { location.hash = "#/ghe"; return; }
   if (!user) {
     if (r !== "dangnhap" && r !== "dangky" && (!r || PUBLIC.has(r))) {
       r = r || "home"; if (CUR_ROUTE !== r) stopMedia(r); CUR_ROUTE = r;
@@ -60,7 +63,7 @@ function render() {
   for (const id in keep) { const n = $("#" + id); if (n && n.dataset.keep !== undefined) { n.replaceWith(keep[id]); keep[id].querySelectorAll("video").forEach(v => v.play().catch(() => {})); } }
   if (r === "home") { heroAuto(); maybePromo(); } else if (r === "quay" && $("[data-cf]")) heroAuto();
   stripFocus(); seatZoomFit(false); seat3dSync(); if (typeof bdBind === "function") bdBind(); if (typeof dndBind === "function") dndBind(); if (typeof moAfterRender === "function") moAfterRender(r);
-  document.title = ({ home: "CineVin – Đặt vé xem phim online", chitiet: "Chi tiết phim", lich: "Lịch chiếu", ghe: "Chọn ghế", thanhtoan: "Thanh toán", ve: "Vé của tôi", doan: "Vé đoàn", taikhoan: "Tài khoản", tongquan: "Tổng quan", suat: "Suất chiếu", soat: "Soát vé", quay: "Bán tại quầy", kiemthu: "Kiểm thử", quyen: "Tài khoản & quyền" }[r] || "CineVin") + " – CineVin";
+  document.title = ({ home: "CineVin – Đặt vé xem phim online", chitiet: "Chi tiết phim", lich: "Lịch chiếu", ghe: "Chọn ghế", thanhtoan: "Thanh toán", ve: "Vé của tôi", doan: "Vé đoàn", taikhoan: "Tài khoản", tongquan: "Tổng quan", gon: "Quản lý gọn", suat: "Suất chiếu", soat: "Soát vé", quay: "Bán tại quầy", kiemthu: "Kiểm thử", quyen: "Tài khoản & quyền" }[r] || "CineVin") + " – CineVin";
   if (r === "soat") gateCamStart();
 }
 /* ---------- sơ đồ ghế: phóng to / thu nhỏ (nút, Ctrl+lăn chuột, chụm hai ngón) + kéo chuột để rê sang các ghế bị khuất khi phòng to.
@@ -160,7 +163,7 @@ function seat3dSync() {
   const d = S.draft; if (!d || !show(d.showId)) return;
   const sh = show(d.showId), r = room(sh.roomId), f = film(sh.filmId), groups = seatGroups(r);
   const mine = new Set(myTickets().filter(t => t.showId === sh.id && t.status !== "refunded").map(t => t.seat));
-  const stateOf = sid => { if (mine.has(sid)) return "mine"; const s = seatState(sh.id, sid); if (s && s.st === "sold") return "sold"; if (s && s.st === "held") return s.by === d.id ? "selected" : "held"; return seatType(seatKind(r, sid)).sellable ? "free" : "blocked"; };
+  const stateOf = sid => { if (mine.has(sid)) return "mine"; if (d.seats.includes(sid)) return "selected"; const s = seatState(sh.id, sid); if (s && s.st === "sold") return "sold"; if (s && s.st === "held") return s.by === d.id ? "selected" : "held"; return seatType(seatKind(r, sid)).sellable ? "free" : "blocked"; };
   bindJoystick();
   Seat3D.mount(el, { room: r, groups, selected: d.seats.slice(), focus: d.seats[d.seats.length - 1], poster: f.img, title: f.title, mode: S.view.seat3dMode === "overview" ? "overview" : S.view.seat3dMode === "arrive" && !S.view.theatre ? "arrive" : S.view.seat3dMode === "walk" && S.view.theatre ? "walk" : "seat", arrive: d.seats.slice(), view: S.view.seat3dView || "first", stateOf,
     onNear: n => { const p = $("[data-near-prompt]"), t = $("[data-near-text]"); if (!p) return; p.classList.toggle("hidden", !n); p.classList.toggle("flex", !!n); if (n && t) t.textContent = `Ngồi xuống · Hàng ${n.row}, Ghế ${n.number}`; },
@@ -624,19 +627,16 @@ const A = {
   "buy-more"(el) { const sh = show(el.dataset.show); if (!sh || new Date(sh.start) <= new Date()) return toast("Suất này đã chiếu – chọn suất khác", "bad"); releaseDraft(); S.draft = { id: rid("D"), showId: sh.id, seats: [], until: null, more: true }; save(); go("ghe"); toast("Ghế bạn đã mua hiện màu xanh – chọn thêm ghế cho người đi cùng"); },
   "pick-show"(el) { if (!Auth.user) guestReset();   // khách vãng lai chọn ghế trước, nhập email ở bước thanh toán (021)
     releaseDraft(); S.draft = { id: rid("D"), showId: el.dataset.show, seats: [], until: null }; save(); go("ghe"); },
-  // ghế nhóm (đôi, ghế 3, sofa…): một nút = cả nhóm ghế → giữ / nhả tất cả thành viên, đơn có đủ n ghế
-  async "toggle-seat"(el) { const d = S.draft, list = el.dataset.group ? el.dataset.group.split(",") : [el.dataset.seat];
-    if (!d || !show(d.showId)) return go("lich");   // đơn đã bị nhả (hết hạn / huỷ ở tab khác) trong lúc sơ đồ còn hiển thị
-    if (list.some(sid => d.seats.includes(sid))) { list.forEach(sid => { const i = d.seats.indexOf(sid); if (i >= 0) d.seats.splice(i, 1); delete S.seats[d.showId][sid]; call("release_seat", { p_show: d.showId, p_seat: sid, p_hold: d.id }); }); }
+  // ghế nhóm (đôi, ghế 3, sofa…): một nút = cả nhóm ghế → chọn / bỏ tất cả thành viên, đơn có đủ n ghế.
+  // Bấm ghế CHỈ ghi vào đơn nháp trên máy – chưa giữ ghế trên máy chủ; ghế được giữ khi sang bước thanh toán (draftHold ở data.js)
+  "toggle-seat"(el) { const d = S.draft, list = el.dataset.group ? el.dataset.group.split(",") : [el.dataset.seat];
+    if (!d || !show(d.showId)) return go("lich");   // đơn đã bị huỷ (hết hạn / huỷ ở tab khác) trong lúc sơ đồ còn hiển thị
+    draftUnhold();   // còn giữ từ bước thanh toán (bấm lùi) → nhả, quay về trạng thái đang chọn
+    if (list.some(sid => d.seats.includes(sid))) d.seats = d.seats.filter(sid => !list.includes(sid));
     else {
       if (d.seats.length + list.length > S.params.maxTickets) return toast(`Tối đa ${S.params.maxTickets} vé mỗi đơn`); if (list.some(sid => seatState(d.showId, sid))) return toast("Ghế vừa có người giữ");
-      const until = d.until || new Date(Date.now() + S.params.holdMin * 60000).toISOString();
-      el.disabled = true; const got = [];
-      for (const sid of list) { const ok = await call("hold_seat", { p_show: d.showId, p_seat: sid, p_hold: d.id, p_until: until });
-        if (!ok) { got.forEach(g => call("release_seat", { p_show: d.showId, p_seat: g, p_hold: d.id })); if (ok === false) toast(list.length > 1 ? "Ghế trong nhóm vừa có người khác giữ" : "Ghế vừa có người khác giữ"); return render(); } got.push(sid); }
-      if (S.draft !== d) { got.forEach(g => call("release_seat", { p_show: d.showId, p_seat: g, p_hold: d.id })); return render(); }   // đơn đã bị huỷ/hết hạn trong lúc chờ máy chủ
-      d.until = until; list.forEach(sid => { d.seats.push(sid); (S.seats[d.showId] ||= {})[sid] = { st: "held", by: d.id, until }; });
-      if (list.length > 1) toast(`${seatType(seatKind(room(show(d.showId).roomId), list[0])).name}: đã lấy ${list.length} ghế ${list.join(", ")}`);
+      d.seats.push(...list);
+      if (list.length > 1) toast(`${seatType(seatKind(room(show(d.showId).roomId), list[0])).name}: đã chọn ${list.length} ghế ${list.join(", ")}`);
     }
     d.assign = null; save(); render(); },
   /* nhân sự */
@@ -735,10 +735,11 @@ const A = {
   "bc-all"() { S.view.bcAll = !S.view.bcAll; render(); },
   "bc-low"() { S.view.bcTab = "suat"; S.view.bcSort = "low"; S.view.bcQ = ""; save(); render(); const b = $("[data-bc-tabs]"); if (b) b.scrollIntoView({ block: "start", behavior: "smooth" }); },
   /* chuỗi rạp */
-  "cinema-pick"() { const sheet = openSheet(cinemaSheetHtml(curCinema().city), { label: "Chọn rạp" }); CINEMA_SHEET = sheet;
+  "cinema-pick"() { const sheet = openSheet(cinemaSheetHtml(curCinema().city), { label: "Chọn rạp", wide: true }); CINEMA_SHEET = sheet;
     sheet.el.onclick = e => { const b = e.target.closest("[data-act]"); if (!b) return; if (b.dataset.act === "cinema-city") sheet.set(cinemaSheetHtml(b.dataset.v)); else if (b.dataset.act === "cinema-set") A["cinema-set"](b); else if (e.target.closest('[data-m="close"]')) sheet.close(); }; },
   "cinema-set"(el) { setCurCinema(el.dataset.v); if (CINEMA_SHEET) { CINEMA_SHEET.close(); CINEMA_SHEET = null; } S.view.lichMode = "rap"; save(); render(); toast(`Đang xem lịch ${cinema(el.dataset.v).name}`); },
   "lich-mode"(el) { S.view.lichMode = el.dataset.v; save(); render(); },
+  "mv-st"(el) { S.view.mvSt = el.dataset.v; save(); render(); },
   "lich-film"(el) { S.view.lichFilm = el.dataset.v; save(); render(); },
   "lich-city"(el) { S.view.lichCity = el.dataset.v; save(); render(); },
   "work-cinema-set"(el) { SEL["work-cinema"](null, el.dataset.v); },
@@ -755,6 +756,11 @@ const A = {
   "bd-undo"() { bdUndo(); },
   "bd-filter"(el) { S.view.bdFilter = el.dataset.v; save(); render(); },
   "bd-more"() { S.view.bdMore = !S.view.bdMore; render(); },
+  "bd-gen"(el) { const g = S.view.bdGen || (S.view.bdGen = {}), k = el.dataset.v; if (g[k]) delete g[k]; else g[k] = 1; save(); render(); },
+  "ff"(el) { const ns = el.dataset.ns; BD.ff = BD.ff === ns ? "" : ns; render(); },
+  "ff-clear"(el) { const ns = el.dataset.ns; S.view[ns + "Gf"] = ""; S.view[ns + "Rf"] = ""; S.view[ns + "Gen"] = null; save(); render(); },
+  "ph-gen"(el) { const g = S.view.phGen || (S.view.phGen = {}), k = el.dataset.v; if (g[k]) delete g[k]; else g[k] = 1; save(); render(); },
+  "bd-empty"() { S.view.bdEmpty = !S.view.bdEmpty; save(); render(); },
   "bd-zoom"() { S.view.bdZoom = S.view.bdZoom === "wide" ? "fit" : "wide"; save(); render(); },
   "bd-copy"() { bdCopyDay(); },
   "seat-blocked"(el) { toast(`Ghế ${el.dataset.seat} đang bảo trì – không chọn được, mời chọn ghế khác`, "bad"); },
@@ -766,7 +772,8 @@ const A = {
   // Vào rạp (toàn màn hình) / thoát; đi lại; ngồi xuống ghế gần; đổi ngôi nhìn; toàn màn hình (điện thoại cố khoá xoay ngang)
   "enter-theatre"() { S.view.theatre = true; if (S.view.seat3dMode !== "walk") S.view.seat3dMode = S.view.seat3dMode || "seat"; document.body.classList.add("theatre-open"); render(); },
   "exit-theatre"() { S.view.theatre = false; if (S.view.seat3dMode === "walk") S.view.seat3dMode = "seat"; document.body.classList.remove("theatre-open"); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); render(); },
-  "exit-theatre-pay"() { S.view.theatre = false; S.view.theatrePay = false; document.body.classList.remove("theatre-open"); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); go("thanhtoan"); },
+  async "exit-theatre-pay"(el) { if (el) el.disabled = true; if (!(await draftHold())) { S.view.theatrePay = false; return render(); }   // giữ ghế rồi mới rời rạp sang thanh toán
+    S.view.theatre = false; S.view.theatrePay = false; document.body.classList.remove("theatre-open"); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); go("thanhtoan"); },
   // bảng Thanh toán ngay trong rạp (không rời rạp): có ghế → đơn; chưa có → nút tự chọn ghế đẹp sáng lên
   "theatre-pay"() { S.view.theatrePay = true; render(); },
   "theatre-pay-close"() { S.view.theatrePay = false; render(); },
@@ -780,8 +787,9 @@ const A = {
     const free = sid => !seatState(sh.id, sid) && seatType(seatKind(r, sid)).sellable && !d.seats.includes(sid) && !myTickets().some(t => t.showId === sh.id && t.seat === sid && t.status !== "refunded");
     const prio = Seat3D.PRIO[S.view.seatPriority] ? S.view.seatPriority : "balanced", sid = Seat3D.best(r, free, groups, prio); if (!sid) return toast("Hết ghế trống");
     const g = groups.get(sid), q = Seat3D.rate(r, sid, prio); A["toggle-seat"]({ dataset: { seat: sid, group: g && g.length > 1 ? g.join(",") : undefined } }); toast(`Ghế tốt nhất: ${sid} · ${q.text} · ${q.score100}/100`); },
-  "to-checkout"() { go("thanhtoan"); },
-  "back-seats"() { go("ghe"); },
+  // sang bước thanh toán: lúc này mới giữ ghế trên máy chủ (5 phút); ghế vừa bị người khác lấy → ở lại sơ đồ để chọn ghế khác
+  async "to-checkout"(el) { if (el) el.disabled = true; if (await draftHold()) return go("thanhtoan"); render(); },
+  "back-seats"() { draftUnhold(); save(); go("ghe"); },
   "pay-method"(el) { S.view.payMethod = el.dataset.v; render(); },
   async "pay-ok"(el) {
     const d = S.draft; if (!Auth.user) return toast("Xác nhận email trước khi thanh toán");
@@ -1145,7 +1153,7 @@ function roomSheet(cid, r) {
     members.forEach(m => { if (tid === "std") delete ed.types[m]; else ed.types[m] = tid; });
     if (n > 1) members.forEach(m => ed.groups[m] = members); return n; };
   const tools = () => seatTypeList();
-  const toolCls = t => t.sellable ? seatColor(t, "tool") : "border-dashed border-border bg-background text-muted";
+  const toolCls = t => seatColor(t, "tool");
   const count = () => { const o = {}; tools().forEach(t => o[t.id] = 0); for (let i = 0; i < ed.rows; i++) for (let j = 0; j < ed.cols; j++) { const k = ed.types[seatId(i, j)] || "std"; o[k] = (o[k] || 0) + 1; } return o; };
   const tierSur = t => Number(c.tier === "A" ? t.surchargeA : t.surchargeB) || 0;
   const grid = () => { const aisles = aisleAfter({ cols: ed.cols, layout: r.layout }), cnt = count(), T = tools(); let h = `<div class="mb-2 flex flex-wrap items-center justify-between gap-2"><span class="text-sm font-medium">Loại ghế – chọn công cụ rồi bấm ghế, hoặc bấm chữ hàng để áp cả hàng</span>${isChainManager() ? `<button type="button" class="${B.ghost} min-h-8 px-2 text-xs" data-act="newtype">${ic("plus", "size-3.5")}Loại ghế mới</button>` : ""}</div>
@@ -1337,28 +1345,29 @@ function noteSheet(username, kind) {
     hrInvalidate(); sh.close(); render(); toast(reward ? "Đã ghi khen thưởng" : "Đã ghi vi phạm"); } }, { label: reward ? "Khen thưởng" : "Vi phạm" });
 }
 function seatTypeSheet(t, after) {
-  const isNew = !t; t = t || { id: "", name: "", persons: 1, surchargeA: 0, surchargeB: 0, fixedA: null, fixedB: null, color: "sky", icon: "sofa", sellable: true, sort: 10 };
+  const isNew = !t; t = t || { id: "", name: "", persons: 1, surchargeA: 0, surchargeB: 0, fixedA: null, fixedB: null, color: "#0ea5e9", icon: "sofa", sellable: true, sort: 10 };
+  const fixedColor = !isNew && isBuiltinSeat(t); // 4 loại mặc định: màu cố định, không chỉnh
   const fixedMode = t.fixedA != null || t.fixedB != null;
-  const swatch = (k, on) => `<button type="button" data-act="color" data-v="${k}" aria-pressed="${on}" class="grid size-9 cursor-pointer place-items-center rounded-lg border ${SEAT_COLORS[k].tool} ${on ? "ring-2 ring-focus" : ""}" title="${k}">${on ? ic("check", "size-4") : ""}</button>`;
   const iconBtn = (k, on) => `<button type="button" data-act="icon" data-v="${k}" aria-pressed="${on}" class="grid size-9 cursor-pointer place-items-center rounded-lg border ${on ? "border-foreground bg-foreground text-surface" : "border-border bg-surface hover:bg-button-hover"}" title="${k || "không biểu tượng"}">${k ? ic(k, "size-4") : `<span class="text-xs">–</span>`}</button>`;
-  const st = { color: t.color, icon: t.icon || "" };
+  const st = { color: seatHex(t), icon: t.icon || "" };
   const html = `${sheetHead(isNew ? "Loại ghế mới" : `Sửa loại ghế · ${esc(t.name)}`, "Dùng chung toàn chuỗi. Ví dụ: Ghế 3 người, Sofa 4, Ghế trẻ em, Lối đi (không bán).")}
     <div class="grid gap-3 sm:grid-cols-2">${field("Mã", input("st-id", t.id, `placeholder="sofa4" autocapitalize="none" ${isNew ? "" : "disabled"}`), isNew ? "chữ thường, số, gạch dưới" : "")}${field("Tên hiển thị", input("st-name", t.name, 'placeholder="Sofa 4 người"'))}${field("Số người ngồi", input("st-persons", t.persons, 'type="number" min="1" max="8" inputmode="numeric"'), "Ghế nhiều người chiếm n ghế liền trên sơ đồ")}${field("Cách tính giá", sel("st-mode", [["formula", "Giá cơ bản × số người + phụ thu"], ["fixed", "Giá cứng – một giá cố định"]], fixedMode ? "fixed" : "formula"), "Giá cơ bản = giá ghế thường theo hạng rạp (nút Hạng A / Hạng B). Giá cứng = giá cố định cho mỗi ghế, không theo ngày, đối tượng hay loại phòng; ghế đôi = giá cứng × 2")}
       <div id="st-formula" class="grid grid-cols-2 gap-3 ${fixedMode ? "hidden" : ""}">${field("Phụ thu hạng A (Thành phố)", input("st-sa", t.surchargeA, 'type="number" min="0" step="1000" inputmode="numeric"'))}${field("Phụ thu hạng B (Cơ bản)", input("st-sb", t.surchargeB, 'type="number" min="0" step="1000" inputmode="numeric"'))}</div>
       <div id="st-fixed" class="grid grid-cols-2 gap-3 ${fixedMode ? "" : "hidden"}">${field("Giá cứng / ghế – hạng A (Thành phố)", input("st-fa", t.fixedA ?? "", 'type="number" min="0" step="1000" inputmode="numeric" placeholder="150000"'))}${field("Giá cứng / ghế – hạng B (Cơ bản)", input("st-fb", t.fixedB ?? "", 'type="number" min="0" step="1000" inputmode="numeric" placeholder="120000"'))}</div>
-      <div><p class="mb-1.5 text-sm font-medium">Màu trên sơ đồ</p><div id="st-colors" class="flex flex-wrap gap-2">${Object.keys(SEAT_COLORS).map(k => swatch(k, k === st.color)).join("")}</div></div>
+      ${fixedColor ? `<div><p class="mb-1.5 text-sm font-medium">Màu trên sơ đồ</p><p class="flex items-center gap-2 text-sm text-muted"><span class="grid size-9 shrink-0 place-items-center rounded-lg border ${seatColor(t, "tool")}">${ic(t.icon || "armchair", "size-4")}</span>Màu cố định của loại ghế mặc định, giống nhau ở mọi phòng.</p></div>`
+        : `<div><label for="st-color" class="mb-1.5 block text-sm font-medium">Màu trên sơ đồ (chọn theo RGB)</label><div class="flex flex-wrap items-center gap-2"><input id="st-color" type="color" value="${st.color}" class="h-10 w-14 cursor-pointer rounded-xl border border-border bg-surface p-1" aria-label="Bảng chọn màu"><span class="w-28">${input("st-hex", st.color, 'maxlength="7" spellcheck="false" autocapitalize="none" aria-label="Mã màu #rrggbb"')}</span><span id="st-prev" class="stc stc-c stc-tool grid h-10 min-w-24 place-items-center rounded-xl border px-3 text-sm font-medium" style="--tc:${st.color}">Xem trước</span></div><p class="mt-1 text-[11px] text-muted">Nên khác màu các loại mặc định: xám (Thường), vàng (VIP), hồng (Ghế đôi).</p></div>`}
       <div><p class="mb-1.5 text-sm font-medium">Biểu tượng</p><div id="st-icons" class="flex flex-wrap gap-2">${iconBtn("", !st.icon)}${SEAT_ICONS.map(k => iconBtn(k, k === st.icon)).join("")}</div></div>
       <div class="flex items-end pb-2 sm:col-span-2">${chk("st-sell", "Bán được (bỏ chọn = loại không bán: bảo trì, lối đi, ghế hỏng…)", t.sellable !== false)}</div></div>
     <div class="flex flex-wrap items-center gap-2"><button type="button" class="${B.primary} min-h-11 md:min-h-10" data-act="save">${ic("save")}Lưu</button>${!isNew && !t.builtin ? `<button type="button" class="${B.ghost} ml-auto text-err" data-act="del">${ic("trash-2")}Xoá loại ghế</button>` : ""}</div>`;
   const done = () => { save(); render(); after && after(); };
   const sheetT = adminSheet(html, {
-    color(b) { st.color = b.dataset.v; $("#st-colors").innerHTML = Object.keys(SEAT_COLORS).map(k => swatch(k, k === st.color)).join(""); },
     icon(b) { st.icon = b.dataset.v; $("#st-icons").innerHTML = iconBtn("", !st.icon) + SEAT_ICONS.map(k => iconBtn(k, k === st.icon)).join(""); },
     async save(b, sh) {
       const fixed = v("st-mode") === "fixed", id = isNew ? v("st-id").toLowerCase() : t.id;
-      const p = { id, name: v("st-name"), persons: Math.min(8, Math.max(1, +v("st-persons") || 1)), surcharge_a: +v("st-sa") || 0, surcharge_b: +v("st-sb") || 0, fixed_a: fixed ? Math.round(+v("st-fa")) || null : null, fixed_b: fixed ? Math.round(+v("st-fb")) || null : null, color: st.color, icon: st.icon || null, sellable: $("#st-sell").checked, sort: t.sort ?? 10, active: true };
+      const p = { id, name: v("st-name"), persons: Math.min(8, Math.max(1, +v("st-persons") || 1)), surcharge_a: +v("st-sa") || 0, surcharge_b: +v("st-sb") || 0, fixed_a: fixed ? Math.round(+v("st-fa")) || null : null, fixed_b: fixed ? Math.round(+v("st-fb")) || null : null, color: fixedColor ? { std: "gray", vip: "amber", couple: "rose", blocked: "gray" }[t.id] : st.color, icon: st.icon || null, sellable: $("#st-sell").checked, sort: t.sort ?? 10, active: true };
       if (!/^[a-z0-9_]{1,16}$/.test(id)) return toast("Mã: 1–16 ký tự chữ thường, số, gạch dưới", "bad");
       if (!p.name) return toast("Nhập tên loại ghế", "bad");
+      if (!fixedColor && !/^#[0-9a-f]{6}$/i.test(p.color)) return toast("Mã màu dạng #rrggbb, ví dụ #0ea5e9", "bad");
       if (fixed && (!p.fixed_a || !p.fixed_b)) return toast("Nhập giá cứng cho cả hạng A và hạng B (lớn hơn 0)", "bad");
       if (isNew && SEAT_TYPES[id]) return toast("Mã loại ghế đã có", "bad");
       const local = () => { SEAT_TYPES[id] = { id, name: p.name, persons: p.persons, surchargeA: p.surcharge_a, surchargeB: p.surcharge_b, fixedA: p.fixed_a, fixedB: p.fixed_b, color: p.color, icon: p.icon, sellable: p.sellable, sort: p.sort, builtin: !!t.builtin, active: true }; };
@@ -1374,6 +1383,9 @@ function seatTypeSheet(t, after) {
       else { delete SEAT_TYPES[t.id]; ROOMS.forEach(r => { if (r.seatMap) for (const k in r.seatMap) if (r.seatMap[k] === t.id) delete r.seatMap[k]; }); }
       log("admin", `Xoá loại ghế ${t.name}`); sh.close(); done(); toast("Đã xoá loại ghế"); },
   }, { label: "Loại ghế", wide: true });
+  // màu RGB: bảng chọn màu ↔ ô mã #rrggbb ↔ ô xem trước
+  sheetT.el.addEventListener("input", e => { const id = e.target.id; if (id !== "st-color" && id !== "st-hex") return; let h = e.target.value.trim(); if (id === "st-hex" && !h.startsWith("#")) h = "#" + h; if (!/^#[0-9a-f]{6}$/i.test(h)) return; st.color = h.toLowerCase();
+    if (id === "st-color") $("#st-hex").value = st.color; else $("#st-color").value = st.color; $("#st-prev").style.setProperty("--tc", st.color); });
   sheetT.el.addEventListener("change", e => { if (e.target.id === "st-mode") { const fx = e.target.value === "fixed"; $("#st-formula").classList.toggle("hidden", fx); $("#st-fixed").classList.toggle("hidden", !fx); } });
 }
 function filmSheet(f) {
@@ -1496,6 +1508,8 @@ const SEL = {
   "nu-cinema"(box, v) { S.view.nu.cinema = v || null; },
   assign(box, v) { const d = S.draft, i = +box.dataset.i; d.assign[i] = { viewer: v.startsWith("dep:") ? { kind: "dep", depId: v.slice(4) } : { kind: v } }; save(); render(); if (v === "friend") { const x = $("#friend-" + i); x && x.focus(); } },
   ns(box, v) { const f = S.view.ns; f[box.dataset.select.slice(3)] = v; if (box.dataset.select === "ns-day") S.view.sday = v; save(); render(); },
+  "ff-g"(box, v) { const ns = box.dataset.ns; S.view[ns + "Gf"] = v; S.view[ns + "Gen"] = null; save(); render(); },
+  "ff-r"(box, v) { const ns = box.dataset.ns; S.view[ns + "Rf"] = v; S.view[ns + "Gen"] = null; save(); render(); },
   "ns-repeat"(box, v) { S.view.ns.repeat = +v || 1; save(); render(); },
   "pos-show"(box, v) { const p = S.view.pos; p.seats.forEach(sid => { delete S.seats[p.showId]?.[sid]; call("release_seat", { p_show: p.showId, p_seat: sid, p_hold: "POS-" + Remote.DEVICE }); }); S.view.pos = { showId: v || null, seats: [], types: {}, docs: {} }; save(); render(); },
   "pos-type"(box, v) { S.view.pos.types[box.dataset.seat] = v; delete S.view.pos.docs[box.dataset.seat]; save(); render(); },

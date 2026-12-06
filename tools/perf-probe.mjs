@@ -39,7 +39,7 @@ try {
   await measure("Trang chủ · rê chuột liên tục trên trang", 4000, async ms => { const t0 = Date.now(); let k = 0; while (Date.now() - t0 < ms) { k++; await mouse("mouseMoved", [200 + (k * 37) % 900, 150 + (k * 23) % 500]); await sleep(16); } });
   await ev("location.hash='#/dangnhap'; 1"); await until("!!document.querySelector('[data-act=demo-login][data-u=quanly]')", 8000);
   await ev("window.confirm=()=>true; document.querySelector('[data-act=demo-login][data-u=quanly]').click(); 1");
-  await until("location.hash==='#/tongquan' && !!document.querySelector('[data-bd-board]') && ON()", 20000); await sleep(2500);
+  await until("location.hash==='#/tongquan' && !!document.querySelector('[data-dz-ctrl]') && ON()", 20000); await sleep(2500);
   await measure("Tổng quan · Bắp đang hướng dẫn (vùng sáng)", 5000);
   await ev("typeof vinClose==='function' && vinClose(); 1"); await sleep(1000);
   await measure("Tổng quan · đứng yên", 6000);

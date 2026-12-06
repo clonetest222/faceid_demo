@@ -5,7 +5,7 @@
    - Mắt nhìn theo con trỏ; bấm Bắp để hỏi lại; mọi hẹn giờ dùng setTimeout để tab ẩn vẫn tới trạng thái cuối. */
 "use strict";
 const VIN = { el: null, spot: null, open: false, timers: [], given: [], pick: null, running: false, x: 0, y: 0, placed: false, anchor: null, tour: null, step: 0, sayId: 0, lastAct: Date.now(), afkDone: false, route: "" };
-const VIN_ROUTES = { home: 1, chitiet: 1, lich: 1, ghe: 1, thanhtoan: 1, ve: 1, tongquan: 2, baocao: 2, suat: 2, quay: 2, phim: 2, coso: 2, nhansu: 2, quyen: 2, calam: 2, kiemthu: 2 };   // 1 = trang khách, 2 = trang quản lý
+const VIN_ROUTES = { home: 1, chitiet: 1, lich: 1, ghe: 1, thanhtoan: 1, ve: 1, tongquan: 2, gon: 2, baocao: 2, suat: 2, quay: 2, phim: 2, coso: 2, nhansu: 2, quyen: 2, calam: 2, kiemthu: 2 };   // 1 = trang khách, 2 = trang quản lý
 const VIN_AFK_MS = 180000;   // để yên bấy lâu ở trang chủ thì gọi lốc xoáy (bài thử đặt window.VIN_AFK_MS nhỏ hơn)
 const VIN_SVG = `<svg class="vin-fig" viewBox="0 0 64 76" aria-hidden="true">
   <defs><clipPath id="vin-cup"><path d="M11 30h42l-4.6 38.4a4 4 0 0 1-4 3.6H19.6a4 4 0 0 1-4-3.6z"/></clipPath></defs>
@@ -19,7 +19,10 @@ const VIN_SVG = `<svg class="vin-fig" viewBox="0 0 64 76" aria-hidden="true">
   <path class="vin-mouth" d="M28.6 54.4q3.4 3 6.8 0" fill="none" stroke="#23232a" stroke-width="1.7" stroke-linecap="round"/>
   <g fill="var(--primary)" opacity=".28"><circle cx="22.2" cy="53.6" r="2"/><circle cx="41.8" cy="53.6" r="2"/></g></svg>`;
 const vinSize = () => window.innerWidth < 640 ? [64, 76] : [88, 104];
-const vinMuted = () => { try { return sessionStorage.getItem("cinevin-vin-off") === "1"; } catch (e) { return false; } };
+/* Công tắc chung: false = bỏ hẳn trợ lý Bắp khỏi giao diện (không hiện hình, không tự hướng dẫn, không còn nút "?" và nút "Hỏi Bắp").
+   Mã của Bắp vẫn để nguyên trong tệp này; đổi lại true là Bắp trở lại như cũ. */
+const VIN_ON = false;
+const vinMuted = () => { if (!VIN_ON) return true; try { return sessionStorage.getItem("cinevin-vin-off") === "1"; } catch (e) { return false; } };
 const vinTold = () => VIN.told || (VIN.told = {});   // trang nào đã được hướng dẫn: nhớ trong lần mở trang này; tải lại trang hoặc đăng nhập tài khoản khác thì hướng dẫn lại
 const vinMark = k => { vinTold()[k] = 1; };
 
@@ -102,7 +105,7 @@ const VIN_TOURS = {
   book: [[vq("[data-bk-cinemas]"), "Chọn rạp bạn muốn xem. Rạp đang chọn đứng đầu."], [vq("[data-bk-days]"), "Chọn ngày xem ở dải này."], [vq("[data-bk-times]"), "Bấm một giờ chiếu còn ghế là sang ngay bước chọn ghế."]],
   chitiet: [[vq('#app main [data-act="film-book"]'), "Bấm Đặt vé để chọn rạp, ngày và giờ chiếu của phim này."]],
   lich: [[vq('#app main [data-act="lich-day"]', 1), "Chọn ngày xem ở dải này."], [vq('#app main [data-act="pick-show"]:not([disabled])'), "Bấm một giờ chiếu còn ghế để sang bước chọn ghế."]],
-  ghe: [[vq("#app [data-seat-wrap]"), "Bấm vào ghế để chọn. Ghế màu xám là đã có người mua."], [vq('#app [data-act="seat-best"]'), "Muốn nhanh thì bấm nút này, mình chọn giúp các ghế đẹp nhất ở giữa rạp."], [vq('#app [data-act="to-checkout"]'), "Chọn xong thì bấm đây để thanh toán. Ghế được giữ cho bạn 5 phút."]],
+  ghe: [[vq("#app [data-seat-wrap]"), "Bấm vào ghế để chọn. Ghế màu xám là đã có người mua."], [vq('#app [data-act="seat-best"]'), "Muốn nhanh thì bấm nút này, mình chọn giúp các ghế đẹp nhất ở giữa rạp."], [vq('#app [data-act="to-checkout"]'), "Chọn xong thì bấm đây để thanh toán. Lúc đó ghế mới được giữ cho bạn, trong 5 phút."]],
   thanhtoan: [[vq('#app [data-act="pay-method"]', 1), "Chọn cách thanh toán."], [vq('#app [data-act="pay-ok"]'), "Xem lại tổng tiền rồi bấm đây để nhận vé."]],
   ve: [[vq("#app #qr-box, #app .qr-box"), "Đây là mã QR vào rạp. Mã đổi mỗi 15 giây nên ảnh chụp màn hình không dùng được, tới cửa bạn mở lại trang này."]],
   tongquan: [[vq("[data-bd-cinemas]"), "Bấm chọn rạp muốn xếp lịch. Thả một phim lên thẻ rạp là phát hành phim đó cho rạp."], [vq("[data-bd-tray]"), "Đây là khay phim. Nắm một phim rồi kéo sang lưới bên phải."], [vq("[data-bd-scroll]"), "Thả phim ở đâu thì suất bắt đầu ở giờ đó: làm tròn 5 phút, tự bám sát suất liền trước hoặc sau, cộng 15 phút dọn phòng. Viền đỏ là không đặt được.", "demo"], [vq("[data-bd-scroll]"), "Kéo suất sang trái hay phải để đổi giờ, sang phòng khác để đổi phòng. Kéo sát mép lưới để mở thêm giờ sớm hoặc muộn. Bấm suất để xem vé; bấm tên phòng để thiết kế phòng."], [vq("[data-bd-trash]"), "Muốn huỷ suất thì kéo suất thả vào thùng rác này. Nút Hoàn tác ở ngay bên cạnh."]],
@@ -334,6 +337,7 @@ document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target &&
 function vinTip(route) { if (!vinTourStart(vinTourKey(route))) { if (VIN_ROUTES[route] === 2 && Auth.user && Auth.user.role === "quanly") return route === "baocao" ? vinSummary() : vinMenu(); vinGoHome(false); vinSay("Mình là Bắp. Trang này bạn cứ thao tác bình thường, cần gì thì bấm vào mình nhé."); } }
 /** Gọi sau mỗi lần vẽ: hiện / ẩn Bắp theo trang, đi theo mục đang hướng dẫn; lần đầu vào một trang trong phiên thì tự hướng dẫn (trang chủ: tự chọn phim) */
 function vinSync(route, changed) {
+  if (!VIN_ON) return;
   const who = Auth.user ? Auth.user.username || Auth.user.role : ""; if (VIN.who !== who) { VIN.who = who; VIN.told = {}; VIN.given = []; }   // vừa đăng nhập / đăng xuất → hướng dẫn lại cho người mới
   const kind = VIN_ROUTES[route], full = !!(S.view.theatre || (typeof RD !== "undefined" && RD.theatre));
   if (!kind || full) { if (VIN.el) { VIN.el.hidden = true; VIN.spot.hidden = true; if (changed) { vinStop(); VIN.tour = null; VIN.open = false; VIN.anchor = null; $(".vin-bubble", VIN.el).hidden = true; } } return; }

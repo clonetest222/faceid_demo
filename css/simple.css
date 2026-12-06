@@ -1,0 +1,40 @@
+/* Quản lý gọn (bản mẫu) – dòng gấp/mở, thẻ kéo được, ba ô thả lớn ở đáy màn hình. */
+.gon-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 4px 10px; border-radius: 12px; text-align: left; font-size: 15px; cursor: pointer; outline: none; }
+.gon-row:hover { background: var(--item-hover); }
+.gon-row:focus-visible, .gon-li:focus-visible, .gon-link:focus-visible, .gon-add:focus-visible { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--primary); }
+.gon-chev { transition: rotate .18s ease; }
+.gon-row[aria-expanded="true"] .gon-chev { rotate: 90deg; }
+.gon-list { display: grid; gap: 2px; padding: 2px 4px 10px 53px; }
+.gon-just { animation: gon-open .2s ease-out; }
+@keyframes gon-open { from { opacity: 0; transform: translateY(-6px); } }
+.gon-li { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 44px; padding: 4px 8px; border-radius: 8px; text-align: left; font-size: 14px; outline: none; }
+button.gon-li { cursor: pointer; }
+button.gon-li:hover { background: var(--item-hover); }
+.gon-bar { display: block; height: 4px; margin-top: 5px; overflow: hidden; border-radius: 2px; background: var(--secondary); }
+.gon-bar i { display: block; height: 100%; border-radius: 2px; background: var(--primary); }
+.gon-link { min-height: 36px; padding: 0 8px; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--primary); cursor: pointer; outline: none; }
+.gon-link:hover { background: var(--primary-light); }
+@media (max-width: 639px) { .gon-list { padding-left: 4px; } }
+
+.gon-grid { display: grid; gap: 8px; grid-template-columns: repeat(4, minmax(0, 1fr)); }   /* thẻ Thêm + 7 thẻ đầu = đúng một hàng ở màn rộng */
+@media (min-width: 640px) { .gon-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .gon-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+.gon-grid.gon-wide { gap: 10px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.gon-card { position: relative; min-width: 0; padding: 6px; border: 1px solid transparent; border-radius: 14px; text-align: left; }
+.gon-card:hover { border-color: var(--border-strong); background: var(--item-hover); }
+.gon-tile { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 10px 12px; border-color: var(--border-strong); }
+.gon-add { display: grid; place-items: center; align-content: center; gap: 6px; min-height: 96px; border: 1.5px dashed color-mix(in srgb, var(--foreground) 26%, transparent); color: var(--muted); font-size: 13px; font-weight: 500; text-align: center; cursor: pointer; outline: none; }
+.gon-add:hover { border-color: var(--primary); background: var(--primary-light); color: var(--primary); }
+.gon-add.gon-tile { display: flex; justify-content: center; min-height: 64px; }
+
+/* ba ô thả: chỉ hiện khi đang kéo hoặc đang "cầm" một thẻ (máy kéo thả gắn .dnd-can vào ô nhận được) */
+.gon-dock { position: fixed; left: 50%; bottom: 92px; z-index: 86; display: flex; gap: 12px; opacity: 0; pointer-events: none; transform: translate(-50%, 28px); transition: opacity .16s ease, transform .2s cubic-bezier(.2, .9, .3, 1.2); }
+@media (min-width: 1024px) { .gon-dock { left: calc(50% + 120px); } }   /* canh giữa vùng nội dung, bên phải thanh menu 240px */
+.gon-dock:has(.dnd-can) { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+.gon-drop { display: grid; place-items: center; align-content: center; gap: 4px; width: 132px; height: 88px; border: 1px solid var(--border-strong); border-radius: 18px; background: color-mix(in srgb, var(--surface) 80%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: var(--elevation-modal, 0 20px 40px rgb(0 0 0 / .25)); font-size: 15px; font-weight: 600; cursor: pointer; }
+.gon-drop.gon-del { color: var(--error, var(--danger)); }
+.gon-drop.gon-del.dnd-can { outline-color: color-mix(in srgb, var(--error, var(--danger)) 60%, transparent); }
+.gon-drop.gon-del.dnd-can.dnd-over { outline-color: var(--error, var(--danger)); background-color: color-mix(in srgb, var(--error, var(--danger)) 14%, var(--surface)); }
+.gon-drop.dnd-over > svg { animation: mo-wiggle 420ms ease-in-out infinite; }
+@media (max-width: 479px) { .gon-drop { width: 104px; height: 76px; } }
+@media (prefers-reduced-motion: reduce) { .gon-just, .gon-drop.dnd-over > svg { animation: none; } .gon-dock, .gon-chev { transition: none; } }
