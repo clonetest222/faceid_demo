@@ -137,7 +137,8 @@ const Auth = (() => {
       chế độ 'auth': Supabase Auth gửi mã 6 số qua SMTP đã cấu hình; chế độ 'demo': máy chủ trả mã để hiện trên trang */
   const AUTH_ERR = [[/not authorized/i, "Máy chủ chưa cấu hình SMTP nên Supabase chỉ gửi được tới email thành viên dự án – xem README để cấu hình Gmail."],
     [/rate limit|only request this after/i, "Gửi mã quá nhanh – đợi 60 giây rồi bấm Gửi lại mã."], [/expired|invalid/i, "Mã không đúng hoặc đã hết hạn – kiểm tra lại hoặc bấm Gửi lại mã."],
-    [/signups not allowed|Signups not allowed/i, "Supabase đang tắt đăng ký email (Authentication → Providers → Email) – bật lại để gửi mã."]];
+    [/signups not allowed|Signups not allowed/i, "Supabase đang tắt đăng ký email (Authentication → Providers → Email) – bật lại để gửi mã."],
+    [/error sending .*email/i, "Máy chủ chưa gửi được mail mã xác nhận (lỗi SMTP) – thử lại sau ít phút, hoặc đăng nhập để mua vé."]];
   const authMsg = e => { const m = String((e && (e.message || e)) || ""); for (const [re, t] of AUTH_ERR) if (re.test(m)) return t; return message(e); };
   async function guestSend({ email, name, phone = "" }) {
     const em = norm(email).toLowerCase(), ph = norm(phone).replace(/[^\d+]/g, "");
