@@ -1569,8 +1569,9 @@ document.addEventListener("submit", async e => {
     toast(r.mailed ? `Supabase đã gửi mã tới ${r.email} – kiểm tra hộp thư (cả mục Spam)` : "Chế độ demo (chưa cấu hình SMTP) – dùng mã hiện trên trang");
     setTimeout(() => $("#g-code")?.focus(), 50); return;
   }
+  const code = v("g-code");   // đọc mã TRƯỚC render() – render vẽ lại form làm trống ô #g-code
   GUEST.err = ""; GUEST.busy = true; render();
-  const r = await Auth.guestVerify(GUEST.email, v("g-code"), GUEST.mode, GUEST.offline); GUEST.busy = false;
+  const r = await Auth.guestVerify(GUEST.email, code, GUEST.mode, GUEST.offline); GUEST.busy = false;
   if (!r.ok) { GUEST.err = r.message; render(); const x = $("#g-code"); if (x) { x.focus(); } return; }
   guestReset(); bindProfile(); save(); render(); toast(`Email đã xác nhận · chào ${Auth.user.name} – bấm Thanh toán`);
 });
