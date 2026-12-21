@@ -1518,6 +1518,8 @@ const SEL = {
   "chip-key"(box, v) { LAB.chipKey = v; },
 };
 document.addEventListener("sel-change", e => { const box = e.target.closest("[data-select]"); const f = box && SEL[box.dataset.selAct]; if (f) f(box, e.detail.value); });
+// ảnh hỏng (link ngoài bị chặn, mất mạng giữa chừng) → khung poster trung tính thay cho dấu "?" của trình duyệt
+document.addEventListener("error", e => { const t = e.target; if (t && t.tagName === "IMG" && !t.dataset.fb) { t.dataset.fb = "1"; t.removeAttribute("srcset"); t.src = "img/poster-fallback.svg"; } }, true);
 document.addEventListener("click", e => {
   const el = e.target.closest("[data-act]"); if (!el || el.closest("#modal-root") || el.tagName === "INPUT" || el.disabled || el.getAttribute("aria-disabled") === "true") return;
   const f = A[el.dataset.act]; if (f) { e.preventDefault(); f(el); }
