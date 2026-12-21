@@ -631,6 +631,8 @@ const A = {
   // Bấm ghế CHỈ ghi vào đơn nháp trên máy – chưa giữ ghế trên máy chủ; ghế được giữ khi sang bước thanh toán (draftHold ở data.js)
   "toggle-seat"(el) { const d = S.draft, list = el.dataset.group ? el.dataset.group.split(",") : [el.dataset.seat];
     if (!d || !show(d.showId)) return go("lich");   // đơn đã bị huỷ (hết hạn / huỷ ở tab khác) trong lúc sơ đồ còn hiển thị
+    if (list.some(sid => SEAT_PENDING.has(sid))) return;   // ghế đang rung chờ Redis trả lời
+    if (SEAT_LOCK && ON()) return seatPick(d, list);   // khoá Redis ngay lúc bấm ghế
     draftUnhold();   // còn giữ từ bước thanh toán (bấm lùi) → nhả, quay về trạng thái đang chọn
     if (list.some(sid => d.seats.includes(sid))) d.seats = d.seats.filter(sid => !list.includes(sid));
     else {
@@ -738,6 +740,7 @@ const A = {
   "cinema-pick"() { const sheet = openSheet(cinemaSheetHtml(curCinema().city), { label: "Chọn rạp", wide: true }); CINEMA_SHEET = sheet;
     sheet.el.onclick = e => { const b = e.target.closest("[data-act]"); if (!b) return; if (b.dataset.act === "cinema-city") sheet.set(cinemaSheetHtml(b.dataset.v)); else if (b.dataset.act === "cinema-set") A["cinema-set"](b); else if (e.target.closest('[data-m="close"]')) sheet.close(); }; },
   "cinema-set"(el) { setCurCinema(el.dataset.v); if (CINEMA_SHEET) { CINEMA_SHEET.close(); CINEMA_SHEET = null; } S.view.lichMode = "rap"; save(); render(); toast(`Đang xem lịch ${cinema(el.dataset.v).name}`); },
+  "hold-min"(el) { holdFor(+el.dataset.v); },
   "lich-mode"(el) { S.view.lichMode = el.dataset.v; save(); render(); },
   "mv-st"(el) { S.view.mvSt = el.dataset.v; save(); render(); },
   "lich-film"(el) { S.view.lichFilm = el.dataset.v; save(); render(); },
@@ -876,9 +879,11 @@ const A = {
     log("group", `Phát hành vé đoàn ${code}: ${g.students.length} HS, cam kết bởi ${S.teacher.name}`); S.view.gdraft = null; S.view.lastGroup = code; save(); render(); toast("Đã phát hành vé đoàn " + code); },
   /* quầy */
   async "pos-seat"(el) { const p = S.view.pos, list = el.dataset.group ? el.dataset.group.split(",") : [el.dataset.seat], hold = "POS-" + Remote.DEVICE;
-    if (list.some(sid => p.seats.includes(sid))) { list.forEach(sid => { const i = p.seats.indexOf(sid); if (i >= 0) p.seats.splice(i, 1); delete S.seats[p.showId][sid]; call("release_seat", { p_show: p.showId, p_seat: sid, p_hold: hold }); }); }
-    else { if (list.some(sid => seatState(p.showId, sid))) return; const until = new Date(Date.now() + 600000).toISOString(); const got = [];
-      for (const sid of list) { const ok = await call("hold_seat", { p_show: p.showId, p_seat: sid, p_hold: hold, p_until: until }); if (!ok) { got.forEach(g => call("release_seat", { p_show: p.showId, p_seat: g, p_hold: hold })); if (ok === false) toast("Ghế vừa có người khác giữ"); return render(); } got.push(sid); }
+    if (list.some(sid => p.seats.includes(sid))) { list.forEach(sid => { const i = p.seats.indexOf(sid); if (i >= 0) p.seats.splice(i, 1); delete S.seats[p.showId][sid]; }); posRelease(p.showId, list); }
+    else { if (list.some(sid => seatState(p.showId, sid))) return; let until = new Date(Date.now() + 600000).toISOString(); const got = [];
+      const rl = await seatLock("hold", p.showId, list, hold, 600000);   // Redis lock: cả nhóm ghế hoặc không ghế nào
+      if (rl) { if (!rl.ok) { toast("Ghế vừa có người khác giữ"); return render(); } }
+      else for (const sid of list) { const ok = await call("hold_seat", { p_show: p.showId, p_seat: sid, p_hold: hold, p_until: until }); if (!ok) { got.forEach(g => call("release_seat", { p_show: p.showId, p_seat: g, p_hold: hold })); if (ok === false) toast("Ghế vừa có người khác giữ"); return render(); } got.push(sid); }
       list.forEach(sid => { p.seats.push(sid); S.seats[p.showId][sid] = { st: "held", by: hold, until }; }); }
     save(); render(); },
   "pos-pick"(el) { if (el.dataset.show === S.view.pos.showId) return; SEL["pos-show"]({ dataset: { select: "pos-show" } }, el.dataset.show); const m = $("[data-pos-current]"); if (m) m.scrollIntoView({ behavior: "smooth", block: "start" }); },
@@ -887,7 +892,7 @@ const A = {
   "pos-mode"(el) { S.view.posMode = el.dataset.v; save(); if (typeof vinClose === "function" && VIN.open) vinClose(); render(); },
   "pos-ty"(el) { S.view.pos.types[el.dataset.seat] = el.dataset.v; delete S.view.pos.docs[el.dataset.seat]; save(); render(); },
   "pos-docclear"(el) { delete S.view.pos.docs[el.dataset.seat]; save(); render(); },
-  "pos-clear"() { const p = S.view.pos; p.seats.slice().forEach(sid => { delete S.seats[p.showId]?.[sid]; call("release_seat", { p_show: p.showId, p_seat: sid, p_hold: "POS-" + Remote.DEVICE }); }); p.seats = []; p.types = {}; p.docs = {}; save(); render(); },
+  "pos-clear"() { const p = S.view.pos; p.seats.forEach(sid => { delete S.seats[p.showId]?.[sid]; }); posRelease(p.showId, p.seats.slice()); p.seats = []; p.types = {}; p.docs = {}; save(); render(); },
   "pos-docok"(el) { const sid = el.dataset.seat, type = selVal("pos-doc-" + sid); if (!type) return toast("Chọn loại giấy tờ trước"); S.view.pos.docs[sid] = { type, ok: el.dataset.ok === "1" }; log("doc", `Quầy – ghế ${sid}: ${type} – ${el.dataset.ok === "1" ? "đạt" : "không đạt"}`, el.dataset.ok === "1"); save(); render(); },
   async "pos-pay"(el) { const p = S.view.pos, sh = show(p.showId), f = film(sh.filmId);
     const bad = p.seats.filter(sid => p.docs[sid]?.ok === false && RATINGS[f.rating] > 0); if (bad.length) return toast("Vé không đạt độ tuổi – bỏ ghế " + bad.join(", ") + " trước");
@@ -1511,7 +1516,7 @@ const SEL = {
   "ff-g"(box, v) { const ns = box.dataset.ns; S.view[ns + "Gf"] = v; S.view[ns + "Gen"] = null; save(); render(); },
   "ff-r"(box, v) { const ns = box.dataset.ns; S.view[ns + "Rf"] = v; S.view[ns + "Gen"] = null; save(); render(); },
   "ns-repeat"(box, v) { S.view.ns.repeat = +v || 1; save(); render(); },
-  "pos-show"(box, v) { const p = S.view.pos; p.seats.forEach(sid => { delete S.seats[p.showId]?.[sid]; call("release_seat", { p_show: p.showId, p_seat: sid, p_hold: "POS-" + Remote.DEVICE }); }); S.view.pos = { showId: v || null, seats: [], types: {}, docs: {} }; save(); render(); },
+  "pos-show"(box, v) { const p = S.view.pos; p.seats.forEach(sid => { delete S.seats[p.showId]?.[sid]; }); posRelease(p.showId, p.seats.slice()); S.view.pos = { showId: v || null, seats: [], types: {}, docs: {} }; save(); render(); },
   "pos-type"(box, v) { S.view.pos.types[box.dataset.seat] = v; delete S.view.pos.docs[box.dataset.seat]; save(); render(); },
   "gate-doc-type"(box, v) { S.view.gateDoc = v; },
   "nu-role"(box, v) { S.view.nu.role = v; render(); },

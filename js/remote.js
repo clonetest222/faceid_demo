@@ -149,6 +149,14 @@ const Remote = (() => {
     if (data && data.error) throw new Error(data.error);
     return data;
   }
+  /** Giữ / nhả ghế qua Edge Function seat-lock (Redis distributed lock + Postgres chốt cuối). body = { action, show, seats, hold, ttl_ms } */
+  async function seatLock(body) {
+    if (!ensureClient()) throw new Error("offline");
+    const { data, error } = await sb.functions.invoke("seat-lock", { body });
+    if (error) { let msg = error.message || "function_error"; try { const ctx = error.context; if (ctx && ctx.status === 404) msg = "not_deployed"; else if (ctx && ctx.json) { const b = await ctx.json(); if (b && b.error) msg = b.error; } } catch (e) {} throw new Error(msg); }
+    if (data && data.error) throw new Error(data.error);
+    return data;
+  }
   /** Chỉ tạo client (trang điện thoại ghép nối không cần tải toàn bộ dữ liệu) */
   function ensureClient() {
     if (sb) return true;
@@ -163,7 +171,7 @@ const Remote = (() => {
 
   return {
     init, rpc, fetchTicket, fetchSeatTicket, fetchGroup, ensureClient, hasV4, hasV5, DEVICE,
-    get online() { return online; }, get status() { return status; }, get v2() { return v2; }, get v4() { return !!v4; }, get v5() { return !!v5; }, get v6() { return !!v6; }, get v8() { return !!v8; }, get v11() { return !!v11; }, get v21() { return !!v21; }, hasV21, otpSend, otpVerify, otpFromLink, sendMail, reloadCatalog, get hasClient() { return !!sb; }, get client() { return sb; },
+    get online() { return online; }, get status() { return status; }, get v2() { return v2; }, get v4() { return !!v4; }, get v5() { return !!v5; }, get v6() { return !!v6; }, get v8() { return !!v8; }, get v11() { return !!v11; }, get v21() { return !!v21; }, hasV21, otpSend, otpVerify, otpFromLink, sendMail, seatLock, reloadCatalog, get hasClient() { return !!sb; }, get client() { return sb; },
     onStatus(f) { listeners.push(f); },
   };
 })();

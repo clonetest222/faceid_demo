@@ -148,17 +148,18 @@ function seatMap(sh, selected, act, opts = {}) {
       // ghế đã bán/giữ/của bạn giữ nguyên trạng thái dù sau đó bị đánh dấu bảo trì (vé vẫn còn hiệu lực)
       const own = members.every(m => mine.has(m)), sold = sts.some(x => x && x.st === "sold") && !own, held = sts.some(x => x && x.st === "held") && !pick, blk = !ty.sellable && !own && !sold && !held;
       const look = opts.inspect && !blk && (sold || held || own);
-      const cls = blk ? `${seatColor(ty, "seat")} cursor-not-allowed` : own ? "bg-success-bg text-success border-success/50" : pick ? "bg-primary text-primary-foreground border-primary" : sold ? "seat-sold" : held ? "bg-background text-muted border-dashed border-muted/50" : seatColor(ty, "seat");
+      const pend = typeof SEAT_PENDING !== "undefined" && members.some(m => SEAT_PENDING.has(m));
+      const cls = pend ? `${seatColor(ty, "seat")} seat-pending` : blk ? `${seatColor(ty, "seat")} cursor-not-allowed` : own ? "bg-success-bg text-success border-success/50" : pick ? "bg-primary text-primary-foreground border-primary" : sold ? "seat-sold" : held ? "bg-background text-muted border-dashed border-muted/50" : seatColor(ty, "seat");
       const lastCol = j + n - 1, aisle = aisles.has(lastCol) ? '<span class="w-3"></span>' : "";
       // luôn hiện tên ghế (A1, B12…) như app CGV; ghế VIP phân biệt bằng màu + vương miện nhỏ ở góc
       // góc nhìn + giá vé người lớn của ghế (ghế nhiều chỗ = cả nhóm) – cả hai hiện trong thẻ nổi khi rê / focus
       const q = !blk && typeof Seat3D !== "undefined" ? Seat3D.rate(r, sid, Seat3D.PRIO[S.view.seatPriority] ? S.view.seatPriority : "balanced") : null;
       const price = blk ? null : members.reduce((a, m) => a + seatPrice(sh, m), 0);
-      const stTxt = blk ? "Không bán – đang bảo trì" : own ? "Ghế của bạn (đã mua)" : sold ? "Đã bán" : held ? "Người khác đang giữ" : pick ? "Bạn đang chọn" : "";
+      const stTxt = pend ? "Đang giữ ghế…" : blk ? "Không bán – đang bảo trì" : own ? "Ghế của bạn (đã mua)" : sold ? "Đã bán" : held ? "Người khác đang giữ" : pick ? "Bạn đang chọn" : "";
       const tip = `data-tip="${label}" data-tip-type="${esc(ty.name)}${n > 1 ? ` · ${n} chỗ` : ""}" data-tip-icon="${esc(ty.icon || "armchair")}" data-tip-price="${price != null && !sold && !own ? vnd(price) : ""}" data-tip-rtext="${q ? esc(q.text) + " · " + q.score100 + "/100" : ""}" data-tip-state="${stTxt}"`;
       const inner = (blk ? ic(ty.icon || "ban", "size-3") : own ? ic("check", "size-3.5") : sold ? "" : held ? ic("hourglass", "size-3") : n > 1 ? `<span class="flex items-center gap-1 text-[10px]">${ty.icon && !pick ? ic(ty.icon, "size-3") : ""}${label}</span>` : `<span class="text-[10px] font-medium leading-none">${sid}</span>${special && ty.icon && !pick ? `<span class="absolute right-0.5 top-0.5 opacity-70">${ic(ty.icon, "size-2.5")}</span>` : ""}`);
       // ghế không bán (bảo trì…): không disabled để bấm vào vẫn nhận được thông báo
-      h += `<button type="button" data-act="${blk ? "seat-blocked" : look ? "seat-info" : act}" data-seat="${sid}" ${n > 1 ? `data-group="${members.join(",")}"` : ""} ${!blk && (sold || held || own) && !look ? "disabled" : ""} aria-pressed="${pick}" ${blk ? 'aria-disabled="true"' : ""} ${n > 1 ? `style="width:calc(${n} * var(--seat) + ${n - 1} * var(--gap))"` : ""} ${tip} aria-label="Ghế ${label}${special ? " " + esc(ty.name) : ""}${n > 1 ? `, ${n} chỗ` : ""}${price != null && !sold && !own ? ", " + vnd(price) : ""}${q && !sold && !own && !held ? ", góc nhìn " + esc(q.text).toLowerCase() : ""}${blk ? ", không bán – không chọn được" : own ? ", ghế của bạn (đã mua)" : sold ? ", đã bán" : held ? ", người khác đang giữ" : ""}${look ? " – bấm để xem" : ""}" class="relative grid size-9 cursor-pointer place-items-center rounded-md border text-xs tabular-nums disabled:cursor-not-allowed ${cls} ${look ? "hover:ring-2 hover:ring-focus" : ""}">${inner}</button>${aisle}`;
+      h += `<button type="button" data-act="${blk ? "seat-blocked" : look ? "seat-info" : act}" data-seat="${sid}" ${n > 1 ? `data-group="${members.join(",")}"` : ""} ${!pend && !blk && (sold || held || own) && !look ? "disabled" : ""} aria-pressed="${pick}" ${blk ? 'aria-disabled="true"' : ""} ${n > 1 ? `style="width:calc(${n} * var(--seat) + ${n - 1} * var(--gap))"` : ""} ${tip} aria-label="Ghế ${label}${special ? " " + esc(ty.name) : ""}${n > 1 ? `, ${n} chỗ` : ""}${price != null && !sold && !own ? ", " + vnd(price) : ""}${q && !sold && !own && !held ? ", góc nhìn " + esc(q.text).toLowerCase() : ""}${blk ? ", không bán – không chọn được" : own ? ", ghế của bạn (đã mua)" : sold ? ", đã bán" : held ? ", người khác đang giữ" : ""}${look ? " – bấm để xem" : ""}" class="relative grid size-9 cursor-pointer place-items-center rounded-md border text-xs tabular-nums disabled:cursor-not-allowed ${cls} ${look ? "hover:ring-2 hover:ring-focus" : ""}">${inner}</button>${aisle}`;
       j = lastCol;
     }
     h += `</div>`;
@@ -181,11 +182,12 @@ function orderSummary(sh, seats, withNote = true) {
     <div class="flex items-center justify-between gap-3 text-sm"><span class="text-muted">Giá vé</span><span class="tabular-nums">${seats.length ? `${seats.length} vé` : "–"}</span></div>
     <div class="flex items-center justify-between border-t border-border pt-3"><span class="font-medium">Tổng</span><span class="text-lg font-semibold tabular-nums">${vnd(total)}</span></div>
     ${withNote && RATINGS[f.rating] > 0 ? `<div class="flex items-start gap-2 rounded-xl bg-background p-3 text-xs text-muted">${ic("shield-check", "size-4 mt-px")}<span class="text-pretty">Phim ${f.rating}: bước thanh toán sẽ xác minh tuổi qua VNeID${S.user.linked ? " (đã liên kết, chỉ cần FaceID)" : " – liên kết một lần ở Tài khoản"}.</span></div>` : ""}
-    ${S.draft && S.draft.until ? `<p class="flex items-center gap-1.5 text-xs text-muted">${ic("timer", "size-3.5")}Giữ ghế cho bạn trong <b class="tabular-nums text-foreground" data-hold-timer>--:--</b></p>` : S.draft && S.draft.showId === sh.id ? `<p class="flex items-start gap-1.5 text-pretty text-xs text-muted" data-hold-note>${ic("timer", "mt-px size-3.5 shrink-0")}Ghế chưa được giữ. Bấm Tiếp tục thanh toán, ghế sẽ được giữ cho bạn ${S.params.holdMin} phút.</p>` : ""}
+    ${S.draft && S.draft.until ? `<p class="flex items-center gap-1.5 text-xs text-muted">${ic("timer", "size-3.5")}Giữ ghế cho bạn trong <b class="tabular-nums text-foreground" data-hold-timer>--:--</b></p>` : S.draft && S.draft.showId === sh.id ? `<p class="flex items-start gap-1.5 text-pretty text-xs text-muted" data-hold-note>${ic("timer", "mt-px size-3.5 shrink-0")}${S.draft.soft && S.draft.seats.length ? `Ghế đang được giữ tạm cho bạn. Bấm Tiếp tục thanh toán để giữ ${S.params.holdMin} phút.` : `Ghế chưa được giữ. Bấm Tiếp tục thanh toán, ghế sẽ được giữ cho bạn ${S.params.holdMin} phút.`}</p>` : ""}
   </div>`;
 }
 function vGhe() {
   const d = S.draft; if (!d || !show(d.showId)) return vLich();
+  seatLockWarm();
   // ghế đang chọn chưa được giữ: người khác vừa giữ / mua mất → bỏ khỏi đơn và báo
   const lost = draftPrune(); if (lost.length) { save(); setTimeout(() => toast(`Ghế ${lost.join(", ")} vừa có người khác lấy – đã bỏ khỏi đơn của bạn`, "bad"), 0); }
   const sh = show(d.showId), f = film(sh.filmId);
@@ -266,7 +268,7 @@ function vThanhToan() {
   const pay = S.view.payMethod || "momo";
   const methods = [["momo", "Ví MoMo", "wallet"], ["card", "Thẻ ngân hàng / VNPay QR", "credit-card"], ["counter", "Trả tại quầy (giữ 15 phút)", "store"]];
   const body = `<button type="button" data-act="back-seats" class="mb-3 inline-flex h-8 cursor-pointer items-center gap-1 text-sm text-muted hover:text-foreground">${ic("chevron-left")}Chọn ghế</button>
-    ${pageHead("Thanh toán", `${esc(f.title)} · ${showLine(sh)}`, `<span class="text-sm text-muted">Giữ ghế <b class="tabular-nums text-foreground" data-hold-timer>--:--</b></span>`)}
+    ${pageHead("Thanh toán", `${esc(f.title)} · ${showLine(sh)}`, `<div class="flex flex-wrap items-center justify-end gap-2"><span class="text-sm text-muted">Giữ ghế <b class="tabular-nums text-foreground" data-hold-timer>--:--</b></span>${SEAT_LOCK && Remote.online && S.draft && S.draft.until ? seg(HOLD_CHOICES.map(m => [String(m), m + " phút"]), String(S.draft.holdMin || S.params.holdMin), "hold-min") : ""}</div>`)}
     <div class="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
       ${card(`<h2 class="text-base font-semibold">Người xem từng ghế</h2><p class="mt-1 text-sm text-muted">Tuổi tính tại ngày chiếu để áp giá và kiểm tra nhãn ${f.rating}.</p><div class="mt-2">${rows}</div>
         ${chk.orderErr ? `<div class="mt-3">${banner("bad", "", esc(chk.orderErr))}</div>` : ""}${chk.res.some(r => r.block) ? `<div class="mt-3">${banner("bad", "", "Vé bị chặn sẽ không được bán. Đổi người xem hoặc quay lại bỏ ghế.")}</div>` : ""}`)}
