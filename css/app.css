@@ -166,6 +166,10 @@ html.touch .touch-only { display: flex !important; } html.touch .touch-only-inli
 
 /* Bấm ghế: viền gạch đứng yên trong lúc Redis quyết định ai được ghế (cả người thắng lẫn người thua thấy giống nhau, không rung) */
 .seat-pending { outline: 2px dashed var(--primary); outline-offset: 2px; cursor: progress; }
+/* vùng trung tâm: khung neon xanh lá quanh khối ghế góc nhìn đẹp nhất (tự tính theo phòng) */
+.seat-zone { position: absolute; z-index: 1; pointer-events: none; border: 2px solid #39ff14; border-radius: 10px;
+  box-shadow: 0 0 6px rgba(57, 255, 20, .9), 0 0 16px rgba(57, 255, 20, .45), inset 0 0 10px rgba(57, 255, 20, .18); }
+.seat-zone-dot { border: 2px solid #39ff14; box-shadow: 0 0 6px rgba(57, 255, 20, .8); }
 
 /* Bảng Thanh toán trong rạp: nút "Tự động chọn ghế đẹp" sáng nhấp nháy khi chưa có ghế */
 .theatre-best-btn { animation: best-glow 1.4s ease-in-out infinite; }

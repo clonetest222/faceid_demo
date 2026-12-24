@@ -64,8 +64,12 @@ const ROOM_PRESETS = {
     screen: { width: 5.4, height: 3.04, bottom: .7, curveRadius: 0 }, room: { width: 8, height: 3.8, wall: "#2a1c14", floor: "#2b1f1a", floorAlt: "#1a120e", ceiling: "#0a0808" }, materials: { upholstery: "#7b4a2b", plastic: "#2b1a12", metal: "#3d3532" }, lighting: { ambient: "#ffcf9e", ambientIntensity: .5, sconce: "#ffb877", sconceCount: 4, aisle: "#ffb066" }, fovTarget: 40 },
   grand: { code: "G", name: "Đại sảnh Grand", tagline: "Rạp thương mại lớn, màn cong 1.85:1", kind: "2D", rows: 25, blocks: [10, 10, 10], aisle: 1.2, pitch: .58, rowSpacing: 1.15, rise: .36, firstZ: 8, rowCurve: .008, faceCenter: .75, eyeHeight: 1.18, seatStyle: "standard",
     screen: { width: 24, height: 13, bottom: 1.8, curveRadius: 36 }, room: { width: 28, height: 15, wall: "#18181c", floor: "#1a1618", floorAlt: "#0e0c0d", ceiling: "#0a0a0c" }, materials: { upholstery: "#8b181b", plastic: "#121214", metal: "#36363a" }, lighting: { ambient: "#ffcf99", ambientIntensity: .5, sconce: "#ffa652", sconceCount: 8, aisle: "#ff9940" }, fovTarget: 52 },
+  multiplex: { code: "H", name: "Thương mại 4·16·4", tagline: "Hai cánh 4 ghế + khối giữa 16 ghế, hàng đầu bo góc, hàng cuối ghế đôi", kind: "2D", rows: 11, blocks: [4, 16, 4], aisle: 1.1, pitch: .56, rowSpacing: 1.02, rise: .3, firstZ: 6.5, rowCurve: .006, faceCenter: .7, eyeHeight: 1.18, seatStyle: "standard",
+    screen: { width: 14, height: 7.57, bottom: 1.6, curveRadius: 40 }, room: { width: 20, height: 10, wall: "#1f1a1c", floor: "#2a1518", floorAlt: "#170a0c", ceiling: "#0b0a0b" }, materials: { upholstery: "#7a1f24", plastic: "#141214", metal: "#3a3a3d" }, lighting: { ambient: "#ffd2a8", ambientIntensity: .5, sconce: "#ffb370", sconceCount: 6, aisle: "#ffb35c" }, fovTarget: 46,
+    // A–C thường · D–J VIP · K ghế đôi · bo hai góc ngoài hàng A
+    paint: (i, j, rows, cols) => i === 0 && (j === 0 || j === cols - 1) ? "gap" : i === rows - 1 ? "couple" : i >= 3 ? "vip" : "std" },
 };
-const ROOM_PRESET_IDS = ["standard", "imax", "dolby", "4dx", "luxury", "grand"];
+const ROOM_PRESET_IDS = ["standard", "imax", "dolby", "4dx", "luxury", "grand", "multiplex"];
 /** Layout chuẩn hoá của một phòng: layout đã lưu (jsonb) ghi đè lên mẫu; thiếu mẫu → suy từ loại phòng; khối ghế luôn cộng đúng bằng số ghế mỗi hàng */
 function roomLayout(r) {
   const base = ROOM_PRESETS[(r.layout && r.layout.preset) || ({ IMAX: "imax", GOLD: "dolby", "3D": "standard" }[r.kind]) || "standard"] || ROOM_PRESETS.standard;
@@ -98,6 +102,46 @@ function screenBarHtml(r, { seat = 36, gap = 6, aisle = 12, label = "", cls = "m
 }
 /** Tập chỉ số cột mà SAU nó là lối đi (0-based) */
 function aisleAfter(r) { const L = roomLayout(r), s = new Set(); let acc = 0; L.blocks.slice(0, -1).forEach(b => { acc += b; s.add(acc - 1); }); return s; }
+/** Vùng trung tâm – khung neon trên sơ đồ, "Chọn ghế tốt nhất" chọn trong vùng này trước. Tự tính cho mọi phòng (kể cả phòng tự thiết kế):
+   cột = khối giữa (3 khối trở lên) · hai bên lối giữa (2 khối) · 60 % giữa hàng (1 khối);
+   hàng = giữa chiều sâu phòng, chọn theo điểm góc nhìn trung bình trong các cột đó + các hàng sát bên gần bằng điểm (tối đa ~20 % số hàng).
+   Hàng toàn ghế đôi / ô trống / bảo trì không vào vùng. Trả về { r0, r1, c0, c1 } (chỉ số 0) hoặc null. */
+function centerZone(r) {
+  const key = `${r.rows}x${r.cols}|${JSON.stringify(r.layout || null)}|${JSON.stringify(r.seatMap || {})}|${(r.couple || []).join()}|${(r.blocked || []).join()}`;
+  if (r._zk === key) return r._z;
+  const rows = r.rows | 0, cols = r.cols | 0, B = roomLayout(r).blocks, starts = []; B.reduce((a, b) => (starts.push(a), a + b), 0);
+  let c0, c1;
+  if (B.length >= 3) { const m0 = B.length % 2 ? (B.length - 1) / 2 : B.length / 2 - 1, m1 = B.length % 2 ? m0 : m0 + 1; c0 = starts[m0]; c1 = starts[m1] + B[m1] - 1; }
+  else if (B.length === 2) { const k = Math.max(1, Math.round(Math.min(B[0], B[1]) * .6)); c0 = B[0] - k; c1 = B[0] + k - 1; }
+  else { const w = Math.max(1, Math.round(cols * .6)); c0 = Math.floor((cols - w) / 2); c1 = c0 + w - 1; }
+  const S3 = typeof Seat3D !== "undefined" ? Seat3D : null, score = [];
+  for (let i = 0; i < rows; i++) { let sum = 0, n = 0, single = 0, all = 0;
+    for (let j = c0; j <= c1; j++) { const sid = seatId(i, j), k = seatKind(r, sid), t = seatType(k); all++; if (!t.sellable) continue; if ((t.persons || 1) === 1) single++;
+      const q = S3 ? S3.rate(r, sid) : null; sum += q ? q.score : 1 - Math.abs(i / Math.max(1, rows - 1) - .6); n++; }
+    score.push(single * 2 >= all && n ? sum / n : -1); }
+  // như rạp thật: vùng đẹp nằm giữa chiều sâu phòng (không tính hàng ghế đôi cuối) – điểm hình học chỉ để phân định các hàng gần nhau
+  let last = rows - 1; while (last > 0 && score[last] < 0) last--;
+  for (let i = 0; i < rows; i++) if (score[i] >= 0) score[i] += .35 * (1 - Math.min(1, Math.abs(i / Math.max(1, last) - .5) / .5));
+  let b = -1; score.forEach((v, i) => { if (v >= 0 && (b < 0 || v > score[b])) b = i; });
+  if (b < 0) { r._zk = key; return r._z = null; }
+  const maxN = Math.max(1, Math.min(4, Math.round(rows * .2))), tol = .06; let r0 = b, r1 = b;
+  while (r1 - r0 + 1 < maxN) { const up = r0 > 0 ? score[r0 - 1] : -1, dn = r1 < rows - 1 ? score[r1 + 1] : -1, best = Math.max(up, dn);
+    if (best < 0 || (best < score[b] - tol && r1 - r0 + 1 >= Math.min(2, maxN))) break; if (dn >= up) r1++; else r0--; }
+  r._zk = key; return r._z = { r0, r1, c0, c1 };
+}
+const inZone = (z, sid) => { if (!z) return false; const i = sid.charCodeAt(0) - 65, j = +sid.slice(1) - 1; return i >= z.r0 && i <= z.r1 && j >= z.c0 && j <= z.c1; };
+/** Hàng toàn ghế đôi (sau hàng thường) → tách xa hơn một chút như rạp thật */
+const rowGapBefore = (r, i) => { if (i === 0) return false; const kinds = i2 => { const s = new Set(); for (let j = 0; j < r.cols; j++) { const k = seatKind(r, seatId(i2, j)); if (k !== "gap") s.add(seatType(k).persons > 1 ? "multi" : "single"); } return s; };
+  const a = kinds(i), p = kinds(i - 1); return a.size === 1 && a.has("multi") && p.has("single"); };
+/** Vị trí khung vùng trung tâm trong lưới (px): seat = cỡ ghế, gap = khe, aisle = lối đi, lead = cột chữ hàng, extra = khe thêm trước hàng ghế đôi */
+function zoneFrameStyle(r, z, { seat = 36, gap = 6, aisle = 12, lead = 16, extra = 12, pad = 4 } = {}) {
+  if (!z) return "";
+  const A = [...aisleAfter(r)], step = seat + gap, before = c => A.filter(a => a < c).length, within = A.filter(a => a >= z.c0 && a < z.c1).length;
+  let top = 0; for (let i = 0; i < z.r0; i++) top += step + (rowGapBefore(r, i + 1) ? extra : 0);
+  let h = 0; for (let i = z.r0; i <= z.r1; i++) h += seat + (i < z.r1 ? gap + (rowGapBefore(r, i + 1) ? extra : 0) : 0);
+  const left = lead + gap + z.c0 * step + before(z.c0) * (aisle + gap), w = (z.c1 - z.c0 + 1) * step - gap + within * (aisle + gap);
+  return `left:${left - pad}px;top:${top - pad}px;width:${w + pad * 2}px;height:${h + pad * 2}px`;
+}
 const ROOMS = [];
 /** Mẫu phòng lưu tạm trên máy khi máy chủ chưa chạy migration 022 (cột rooms.layout chưa có) */
 const ROOMS_LOCAL_LAYOUT = (() => { try { return JSON.parse(localStorage.getItem("cinevin-room-layout") || "{}"); } catch (e) { return {}; } })();
@@ -265,7 +309,9 @@ const SEAT_TYPE_DEFAULTS = [
 function setSeatTypes(list) { for (const k in SEAT_TYPES) delete SEAT_TYPES[k]; list.forEach(t => SEAT_TYPES[t.id] = { ...t }); }
 setSeatTypes(SEAT_TYPE_DEFAULTS);
 const seatTypeList = () => Object.values(SEAT_TYPES).filter(t => t.active !== false).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
-const seatType = id => SEAT_TYPES[id] || SEAT_TYPES.std;
+/** Ô trống (không đặt ghế – bo góc hàng, chừa lối): không phải loại ghế trong bảng giá, lưu ở layout.gaps của phòng */
+const GAP_TYPE = { id: "gap", name: "Ô trống", persons: 1, surchargeA: 0, surchargeB: 0, fixedA: null, fixedB: null, color: "gray", icon: null, sellable: false, sort: 100, builtin: true, gap: true };
+const seatType = id => id === "gap" ? GAP_TYPE : SEAT_TYPES[id] || SEAT_TYPES.std;
 /* ---------- màu loại ghế ----------
    4 loại mặc định (Thường, VIP, Ghế đôi, Bảo trì) CỐ ĐỊNH một màu ở mọi phòng, mọi màn – không lấy theo dữ liệu máy chủ
    (máy chủ từng lưu "Thường" = violet nên ghế thường cả chuỗi thành tím ở sơ đồ khách và 3D, còn trình thiết kế vẫn xám).
@@ -301,7 +347,8 @@ function seat3dHex(t) {
 const SEAT_ICONS = ["crown", "heart", "sofa", "armchair", "users", "star", "gem", "sparkles", "baby", "accessibility", "wrench", "ban"];
 /** Loại ghế của một ghế: sơ đồ theo ghế (011) → mảng 009 → hàng VIP (006) → thường. Loại đã xoá → thường. */
 function seatKind(r, sid) {
-  const m = r.seatMap && r.seatMap[sid]; if (m && SEAT_TYPES[m]) return m;
+  const m = r.seatMap && r.seatMap[sid]; if (m === "gap") return "gap"; if (m && SEAT_TYPES[m]) return m;
+  if (r.layout && Array.isArray(r.layout.gaps) && r.layout.gaps.includes(sid)) return "gap";
   if ((r.blocked || []).includes(sid)) return "blocked";
   if ((r.couple || []).includes(sid)) return "couple";
   if ((r.vipSeats || []).includes(sid) || (r.vip || []).includes(sid.charCodeAt(0) - 65)) return "vip";
@@ -377,7 +424,7 @@ let RENDER_MEMO = null;
 const showDayKey = s => { const m = RENDER_MEMO; if (!m) return dayKey(s.start); let v = m.dk.get(s.id); if (v === undefined) m.dk.set(s.id, v = dayKey(s.start)); return v; };
 function freeSeats(s) { const m = RENDER_MEMO; if (m) { const v = m.free.get(s.id); if (v !== undefined) return v; } const n = freeSeatsNow(s); if (m) m.free.set(s.id, n); return n; }
 function freeSeatsNow(s) { const r = room(s.roomId); let n = 0; for (let i = 0; i < r.rows; i++) for (let j = 0; j < r.cols; j++) { const sid = seatId(i, j); if (!isBlocked(r, sid) && !seatState(s.id, sid)) n++; } return n; }
-const capacity = s => { const m = RENDER_MEMO; if (m) { const v = m.cap.get(s.roomId); if (v !== undefined) return v; } const r = room(s.roomId), n = r.rows * r.cols - (r.blocked || []).filter(sid => { const i = sid.charCodeAt(0) - 65, j = +sid.slice(1) - 1; return i < r.rows && j < r.cols; }).length; if (m) m.cap.set(s.roomId, n); return n; };
+const capacity = s => { const m = RENDER_MEMO; if (m) { const v = m.cap.get(s.roomId); if (v !== undefined) return v; } const r = room(s.roomId), inRoom = sid => { const i = sid.charCodeAt(0) - 65, j = +sid.slice(1) - 1; return i < r.rows && j < r.cols; }, n = r.rows * r.cols - (r.blocked || []).filter(inRoom).length - ((r.layout && r.layout.gaps) || []).filter(inRoom).length; if (m) m.cap.set(s.roomId, n); return n; };
 const soldCount = s => Object.values(S.seats[s.id] || {}).filter(x => x.st === "sold").length;
 /* Giữ ghế CHỈ ở bước thanh toán. Lúc chọn trên sơ đồ, ghế chỉ nằm trong đơn nháp trên máy (d.seats, d.until = null) – người khác vẫn thấy trống.
    Bấm "Tiếp tục thanh toán" → draftHold() gọi hold_seat cho cả đơn (d.until = hạn giữ, đồng hồ 5 phút chạy từ đây).

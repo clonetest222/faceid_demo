@@ -702,7 +702,7 @@ const A = {
     const cid = RD.cid, rows = RD.rows, cols = RD.cols, v = id => ($("#" + id) || {}).value || "", id = RD.isNew ? v("rd-id").toUpperCase() : RD.meta.id;
     const seatMap = {}; Object.keys(RD.types).sort().forEach(sid => { if (SEAT_TYPES[RD.types[sid]]) seatMap[sid] = RD.types[sid]; });
     const pick = k => Object.keys(seatMap).filter(sid => seatMap[sid] === k), vipSeats = pick("vip"), couple = pick("couple"), blocked = Object.keys(seatMap).filter(sid => isBlockedKind(seatMap[sid]));
-    const layout = RD.layout && Object.keys(RD.layout).length ? JSON.parse(JSON.stringify(RD.layout)) : null;
+    const layout = rdRoom().layout && Object.keys(rdRoom().layout).length ? JSON.parse(JSON.stringify(rdRoom().layout)) : null;   // gồm layout.gaps (ô trống)
     const p = { id, cinema_id: cid, name: v("rd-name") || id, kind: v("rd-kind") || "2D", rows, cols, vip: [], vip_seats: vipSeats, couple, blocked, seat_map: seatMap, active: !!($("#rd-active") || {}).checked, note: v("rd-note"), layout };
     if (!new RegExp(`^${cid}-[A-Z0-9]{1,6}$`).test(id)) return toast(Auth.message({ message: "bad_room_id" }), "bad");
     if (RD.isNew && ROOMS.some(x => x.id === id)) return toast("Mã phòng đã tồn tại", "bad");
@@ -785,10 +785,18 @@ const A = {
   "seat3d-view"() { S.view.seat3dView = S.view.seat3dView === "third" ? "first" : "third"; seat3dSync(); },
   "seat-sit"() { const n = Seat3D.near; if (n) seatSit(n.id); },
   // gợi ý ghế đẹp: ghế trống có góc nhìn tốt nhất (giữa phòng, chính diện), cả nhóm ghế đôi phải trống
-  async "seat-best"() { const d = S.draft; if (!d) return; const sh = show(d.showId), r = room(sh.roomId), groups = seatGroups(r);
+  async "seat-best"() { const d = S.draft; if (!d) return; const sh = show(d.showId), r = room(sh.roomId), groups = seatGroups(r), zone = centerZone(r), aisles = aisleAfter(r);
     const free = sid => !seatState(sh.id, sid) && seatType(seatKind(r, sid)).sellable && !d.seats.includes(sid) && !myTickets().some(t => t.showId === sh.id && t.seat === sid && t.status !== "refunded");
-    const prio = Seat3D.PRIO[S.view.seatPriority] ? S.view.seatPriority : "balanced", sid = Seat3D.best(r, free, groups, prio); if (!sid) return toast("Hết ghế trống");
-    const g = groups.get(sid), q = Seat3D.rate(r, sid, prio); A["toggle-seat"]({ dataset: { seat: sid, group: g && g.length > 1 ? g.join(",") : undefined } }); toast(`Ghế tốt nhất: ${sid} · ${q.text} · ${q.score100}/100`); },
+    const unitFree = sid => (groups.get(sid) || [sid]).every(free), sc = sid => { const q = Seat3D.rate(r, sid); return q ? q.score + (inZone(zone, sid) ? 1 : 0) : -1; };
+    // 1) ngồi liền ghế đã chọn (cùng hàng, không qua lối đi) · 2) trong vùng trung tâm · 3) điểm góc nhìn cao nhất
+    let sid = null;
+    if (d.seats.length) { let top = -1; for (const s of d.seats) { const i = s.charCodeAt(0) - 65, u = groups.get(s) || [s], jl = +u[0].slice(1) - 1, jr = +u[u.length - 1].slice(1) - 1;
+      for (const [nj, wall] of [[jl - 1, jl - 1], [jr + 1, jr]]) { if (nj < 0 || nj >= r.cols || aisles.has(wall)) continue;   // aisleAfter(k) = lối đi giữa cột k và k+1
+        const c = seatId(i, nj), head = (groups.get(c) || [c])[0]; if (!unitFree(head)) continue; const v = sc(head); if (v > top) { top = v; sid = head; } } } }
+    if (!sid) sid = Seat3D.best(r, x => free(x) && inZone(zone, x), groups) || Seat3D.best(r, free, groups);
+    if (!sid) return toast("Hết ghế trống");
+    const g = groups.get(sid), q = Seat3D.rate(r, sid); A["toggle-seat"]({ dataset: { seat: sid, group: g && g.length > 1 ? g.join(",") : undefined } });
+    toast(`Ghế tốt nhất: ${g && g.length > 1 ? g.join("–") : sid}${inZone(zone, sid) ? " · vùng trung tâm" : ""} · ${q.text} · ${q.score100}/100`); },
   // sang bước thanh toán: lúc này mới giữ ghế trên máy chủ (5 phút); ghế vừa bị người khác lấy → ở lại sơ đồ để chọn ghế khác
   async "to-checkout"(el) { if (el) el.disabled = true; if (await draftHold()) return go("thanhtoan"); render(); },
   "back-seats"() { draftUnhold(); save(); go("ghe"); },

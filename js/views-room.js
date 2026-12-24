@@ -19,7 +19,8 @@ const rdSet = (o, path, v) => { const ks = path.split("."); let a = o; ks.slice(
 function rdPreset(id) {
   const p = ROOM_PRESETS[id]; if (!p) return; rdSnap(); const cols = p.blocks.reduce((a, b) => a + b, 0);
   RD.rows = p.rows; RD.cols = cols; RD.types = {}; RD.layout = { preset: id, blocks: p.blocks.slice() }; RD.meta.kind = p.kind; RD.custom = false;
-  if (p.rows > 2) { const r0 = Math.floor(p.rows * .4); [r0, r0 + 1, r0 + 2].filter(i => i < p.rows).forEach(i => { for (let j = 1; j < cols - 1; j++) RD.types[seatId(i, j)] = "vip"; }); }
+  if (p.paint) for (let i = 0; i < p.rows; i++) for (let j = 0; j < cols; j++) { const k = p.paint(i, j, p.rows, cols); if (k && k !== "std") RD.types[seatId(i, j)] = k; }
+  else if (p.rows > 2) { const r0 = Math.floor(p.rows * .4); [r0, r0 + 1, r0 + 2].filter(i => i < p.rows).forEach(i => { for (let j = 1; j < cols - 1; j++) RD.types[seatId(i, j)] = "vip"; }); }
   else if (p.seatStyle === "luxury") for (let i = 0; i < p.rows; i++) for (let j = 0; j < cols; j++) RD.types[seatId(i, j)] = "vip";
   RD.focus = null; RD.dirty = true;
 }
@@ -30,18 +31,21 @@ function rdCustomSet(fid, raw) {
   if (fid === "blocks") { v = String(raw).split(/[,\s;x×]+/).map(n => parseInt(n, 10)).filter(n => n > 0); if (!v.length) return; const sum = v.reduce((a, b) => a + b, 0); if (sum !== RD.cols && sum >= 1 && sum <= 30) { RD.cols = sum; for (const sid of Object.keys(RD.types)) if (+sid.slice(1) > sum) delete RD.types[sid]; } }
   rdSet(RD.layout, path, v); RD.dirty = true;
 }
-const RD_TOOL_TXT = { std: "Ghế bình thường, giá cơ bản", vip: "Ghế VIP: êm hơn, có phụ thu", couple: "Ghế đôi: 2 chỗ liền nhau, khách lấy cả cặp", blocked: "Ghế hỏng / bảo trì: không bán", move: "Kéo một ghế thả sang ô khác để đổi chỗ" };
+const RD_TOOL_TXT = { gap: "Ô trống: bỏ ghế ở ô này – bo góc hàng đầu, chừa lối đi. Bấm lại để đặt ghế lại", std: "Ghế bình thường, giá cơ bản", vip: "Ghế VIP: êm hơn, có phụ thu", couple: "Ghế đôi: 2 chỗ liền nhau, khách lấy cả cặp", blocked: "Ghế hỏng / bảo trì: không bán", move: "Kéo một ghế thả sang ô khác để đổi chỗ" };
 
 function rdOpen(cid, r) {
   const c = cinema(cid), n = roomsOf(cid).length, isNew = !r;
   r = r || { id: `${cid}-R${n + 1}`, name: `Phòng ${n + 1}`, kind: "2D", rows: 8, cols: 12, vip: [3, 4, 5], vipSeats: [], couple: [], blocked: [], seatMap: {}, active: true, note: "" };
   Object.assign(RD, { on: true, cid, isNew, meta: { id: r.id, name: r.name, kind: r.kind || "2D", active: r.active !== false, note: r.note || "" }, rows: r.rows, cols: r.cols, types: {}, layout: r.layout ? JSON.parse(JSON.stringify(r.layout)) : null, custom: !!(r.layout && Object.keys(r.layout).length > 1), tool: "vip", focus: null, mode: "seat", theatre: false, undo: [], redo: [], drag: null, dirty: false });
   for (let i = 0; i < r.rows; i++) for (let j = 0; j < r.cols; j++) { const sid = seatId(i, j), k = seatKind(r, sid); if (k !== "std") RD.types[sid] = k; }
+  if (RD.layout && RD.layout.gaps) delete RD.layout.gaps;
   RD.orig = rdSig(); if (!c) return;
 }
 const rdSig = () => JSON.stringify([RD.rows, RD.cols, RD.types, RD.meta, RD.layout]);
 /** Đối tượng phòng tạm theo trạng thái đang sửa – dùng chung seatKind / seatGroups / Seat3D */
-const rdRoom = () => ({ id: RD.meta.id || "new", cinemaId: RD.cid, name: RD.meta.name, kind: RD.meta.kind, rows: RD.rows, cols: RD.cols, seatMap: RD.types, vip: [], vipSeats: [], couple: [], blocked: [], layout: RD.layout });
+const rdGaps = () => Object.keys(RD.types).filter(k => RD.types[k] === "gap").sort();
+const rdRoom = () => { const g = rdGaps(), layout = g.length ? { ...(RD.layout || {}), gaps: g } : RD.layout && RD.layout.gaps ? (({ gaps, ...rest }) => rest)(RD.layout) : RD.layout;
+  return { id: RD.meta.id || "new", cinemaId: RD.cid, name: RD.meta.name, kind: RD.meta.kind, rows: RD.rows, cols: RD.cols, seatMap: RD.types, vip: [], vipSeats: [], couple: [], blocked: [], layout }; };
 const rdGroups = () => seatGroups(rdRoom());
 function rdSnap() { RD.undo.push(JSON.stringify([RD.rows, RD.cols, RD.types, RD.layout])); if (RD.undo.length > 60) RD.undo.shift(); RD.redo.length = 0; }
 function rdRestore(s) { const [rows, cols, types, layout] = JSON.parse(s); RD.rows = rows; RD.cols = cols; RD.types = types; RD.layout = layout || null; }
@@ -78,7 +82,7 @@ function rdStats() {
   for (let i = 0; i < RD.rows; i++) for (let j = 0; j < RD.cols; j++) { const sid = seatId(i, j), k = RD.types[sid] || "std", t = seatType(k); cnt[k] = (cnt[k] || 0) + 1;
     if (t.sellable) { sellable++; const fixed = c.tier === "A" ? t.fixedA : t.fixedB, sur = Number(c.tier === "A" ? t.surchargeA : t.surchargeB) || 0; revenue += fixed != null ? Number(fixed) : base + sur / (t.persons || 1);
       const q = typeof Seat3D !== "undefined" ? Seat3D.rate(r, sid, prio) : null; if (q) { lv[q.level]++; if (k === "vip" && q.level === "less") vipLess.push(sid); if (k === "std" && q.level === "great") stdGreat.push(sid); } } }
-  return { cnt, sellable, revenue, lv, vipLess, stdGreat, total: RD.rows * RD.cols };
+  return { cnt, sellable, revenue, lv, vipLess, stdGreat, total: RD.rows * RD.cols - rdGaps().length };
 }
 /** Tự xếp VIP vào vùng nhìn đẹp nhất (ghế thường có điểm "rất tốt"), bỏ VIP ở ghế nhìn kém */
 function rdAutoVip() { rdSnap(); const st = rdStats(); st.vipLess.forEach(sid => delete RD.types[sid]); st.stdGreat.forEach(sid => RD.types[sid] = "vip"); RD.dirty = true; return st.stdGreat.length; }
@@ -86,7 +90,7 @@ function rdAutoVip() { rdSnap(); const st = rdStats(); st.vipLess.forEach(sid =>
 /* ---------- vẽ ---------- */
 /* màu loại ghế: dùng chung seatColor (data.js) – trình thiết kế, sơ đồ khách, quầy bán, 3D cùng một màu */
 function rdPalette() {
-  const c = cinema(RD.cid), tools = seatTypeList().map(t => [t.id, t]).concat([["move", null]]);
+  const c = cinema(RD.cid), tools = seatTypeList().map(t => [t.id, t]).concat([["gap", GAP_TYPE], ["move", null]]);
   return tools.map(([id, t]) => { const on = RD.tool === id, name = t ? t.name : "Di chuyển", icon = t ? (t.icon || (id === "std" ? "armchair" : "square")) : "hand", cls = t ? seatColor(t, "tool") : "bg-surface border-border-strong";
     const price = t && t.sellable ? ((c.tier === "A" ? t.fixedA : t.fixedB) != null ? "giá cứng " + vnd(c.tier === "A" ? t.fixedA : t.fixedB) : (Number(c.tier === "A" ? t.surchargeA : t.surchargeB) || 0) ? "+" + vnd(Number(c.tier === "A" ? t.surchargeA : t.surchargeB)) : "giá cơ bản") : t ? "không bán" : "";
     return `<button type="button" draggable="false" data-act="rd-tool" data-v="${id}" aria-pressed="${on}" title="${esc(RD_TOOL_TXT[id] || t.name)}" class="rd-tool flex w-full cursor-grab items-center gap-2.5 rounded-xl border p-2 text-left transition ${cls} ${on ? "ring-2 ring-focus" : "hover:ring-2 hover:ring-border-strong"}"><span class="grid size-9 shrink-0 place-items-center rounded-lg border bg-surface">${ic(icon, "size-4")}</span><span class="min-w-0"><span class="block truncate text-sm font-medium">${esc(name)}${t && t.persons > 1 ? ` (${t.persons} chỗ)` : ""}</span><span class="block truncate text-[11px] opacity-80">${esc(RD_TOOL_TXT[id] || (t.sellable ? "Loại ghế tự tạo" : "Không bán"))}${price ? " · " + price : ""}</span></span></button>`; }).join("");
@@ -94,11 +98,12 @@ function rdPalette() {
 function rdGridHtml() {
   const groups = rdGroups(), r = rdRoom(), aisles = aisleAfter(r), L = roomLayout(r), P = ROOM_PRESETS[L.preset];
   let h = `${screenBarHtml(r, { seat: 28, gap: 4, aisle: 12, cls: "mb-3", label: `Màn hình · ${L.screen.width} m${L.screen.curveRadius ? " · cong" : ""}` })}
-    <div class="rd-grid mx-auto grid w-max gap-1" data-rd-grid>`;
+    <div class="rd-grid relative mx-auto grid w-max gap-1" data-rd-grid>`;
+  const zone = centerZone(r); if (zone) h += `<div class="seat-zone" style="${zoneFrameStyle(r, zone, { seat: 28, gap: 4, aisle: 12, lead: 28, extra: 8, pad: 3 })}" title="Vùng trung tâm (tự tính theo khối ghế + góc nhìn)" aria-hidden="true"></div>`;
   for (let i = 0; i < RD.rows; i++) { const L = String.fromCharCode(65 + i);
-    h += `<div class="flex items-center gap-1" data-row="${i}"><button type="button" data-rd-row="${i}" title="Kéo để đổi chỗ hàng ${L} với hàng khác · bấm: tô cả hàng" class="grid size-7 shrink-0 cursor-grab place-items-center rounded-md text-xs font-semibold text-muted hover:bg-item-hover">${L}</button>`;
+    h += `<div class="flex items-center gap-1 ${rowGapBefore(r, i) ? "mt-2" : ""}" data-row="${i}"><button type="button" data-rd-row="${i}" title="Kéo để đổi chỗ hàng ${L} với hàng khác · bấm: tô cả hàng" class="grid size-7 shrink-0 cursor-grab place-items-center rounded-md text-xs font-semibold text-muted hover:bg-item-hover">${L}</button>`;
     for (let j = 0; j < RD.cols; j++) { const sid = seatId(i, j), g = groups.get(sid); if (g && g[0] !== sid) continue; const n = g ? g.length : 1, k = RD.types[sid] || "std", t = seatType(k), q = typeof Seat3D !== "undefined" && t.sellable ? Seat3D.rate(r, sid) : null;
-      h += `<button type="button" data-rd-seat="${sid}" data-i="${i}" data-j="${j}" title="${sid}${n > 1 ? `–${g[n - 1]}` : ""} · ${esc(t.name)}${q ? " · " + q.text : ""}" ${n > 1 ? `style="width:calc(${n} * 1.75rem + ${n - 1} * .25rem)"` : ""} class="rd-seat relative grid h-7 w-7 cursor-pointer place-items-center rounded-md border text-[10px] tabular-nums ${seatColor(t, "seat")} ${RD.focus === sid ? "ring-2 ring-primary" : ""}">${n > 1 ? `<span class="flex items-center gap-0.5">${t.icon ? ic(t.icon, "size-3") : ""}${j + 1}–${j + n}</span>` : k === "std" ? j + 1 : t.icon ? ic(t.icon, "size-3") : j + 1}</button>`;
+      h += `<button type="button" data-rd-seat="${sid}" data-i="${i}" data-j="${j}" title="${sid}${n > 1 ? `–${g[n - 1]}` : ""} · ${esc(t.name)}${q ? " · " + q.text : ""}" ${n > 1 ? `style="width:calc(${n} * 1.75rem + ${n - 1} * .25rem)"` : ""} class="rd-seat relative grid h-7 w-7 cursor-pointer place-items-center rounded-md border text-[10px] tabular-nums ${k === "gap" ? "border-dashed border-border bg-transparent text-muted/40" : seatColor(t, "seat")} ${RD.focus === sid ? "ring-2 ring-primary" : ""}">${n > 1 ? `<span class="flex items-center gap-0.5">${t.icon ? ic(t.icon, "size-3") : ""}${j + 1}–${j + n}</span>` : k === "std" ? j + 1 : t.icon ? ic(t.icon, "size-3") : j + 1}</button>`;
       if (aisles.has(j + n - 1)) h += `<span class="w-3"></span>`; j += n - 1; }
     h += `</div>`; }
   return h + `</div>`;

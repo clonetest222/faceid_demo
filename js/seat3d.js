@@ -24,7 +24,7 @@ const Seat3D = (() => {
   /* ---------- hình học phòng từ sơ đồ 2D ---------- */
   const CACHE = new Map();
   function theatreOf(room) {
-    const key = room.id + "|" + room.rows + "x" + room.cols + "|" + JSON.stringify(room.layout || null); if (CACHE.has(key)) return CACHE.get(key);
+    const key = room.id + "|" + room.rows + "x" + room.cols + "|" + JSON.stringify(room.layout || null) + "|" + Object.keys(room.seatMap || {}).filter(k => room.seatMap[k] === "gap").join(); if (CACHE.has(key)) return CACHE.get(key);
     // layout = mẫu phòng (IMAX, Dolby, 4DX…) + tuỳ chỉnh đã lưu; không có hàm roomLayout (trang độc lập) thì dùng mẫu tiêu chuẩn
     const L = typeof roomLayout === "function" ? roomLayout(room) : { blocks: [Math.ceil(room.cols / 2), room.cols - Math.ceil(room.cols / 2)].filter(b => b > 0), pitch: .58, aisle: 1.1, rowSpacing: 1, rise: .25, firstZ: 6, rowCurve: .006, faceCenter: .6, eyeHeight: 1.18, screen: { width: 12, height: 6.49, bottom: 1.6, curveRadius: 0 }, room: {}, materials: {}, lighting: {}, fovTarget: 40, seatStyle: "standard" };
     const blocks = L.blocks, seating = { rows: room.rows, blocks, pitch: L.pitch, aisle: L.aisle, rowSpacing: L.rowSpacing, rise: L.rise, firstZ: L.firstZ, rowCurve: L.rowCurve, faceCenter: L.faceCenter, eyeHeight: L.eyeHeight, style: L.seatStyle || "standard" };
@@ -34,6 +34,7 @@ const Seat3D = (() => {
       room: { width: roomW, depth: seating.firstZ + room.rows * seating.rowSpacing + 3, height: Math.max(+L.room.height || 0, (room.rows - 1) * seating.rise + 5.5, screen.bottom + screen.height + 1.2) }, seats: [], byId: new Map() };
     for (let i = 0; i < room.rows; i++) { const L = String.fromCharCode(65 + i); let a = -seatW / 2, o = 1; const z0 = seating.firstZ + i * seating.rowSpacing, y = i * seating.rise;
       blocks.forEach(c => { for (let d = 0; d < c; d++) { const x = a + seating.pitch * (d + .5), z = z0 + x * x * seating.rowCurve, yaw = Math.atan2(x, z) * seating.faceCenter;
+        if (typeof seatKind === "function" && seatKind(room, L + o) === "gap") { o++; continue; }   // ô trống: không có ghế, giữ số ghế phía sau
         const eye = [x - .02 * Math.sin(yaw), y + seating.eyeHeight, z + .06 * Math.cos(yaw)], s = { id: L + o, row: L, number: o, rowIndex: i, position: [x, y, z], yaw, eye, metrics: metricsOf(t, eye) };
         t.seats.push(s); t.byId.set(s.id, s); o++; } a += c * seating.pitch + seating.aisle; }); }
     CACHE.set(key, t); return t;
