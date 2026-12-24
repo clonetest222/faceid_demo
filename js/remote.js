@@ -8,21 +8,24 @@ const Remote = (() => {
   /** Danh mục rạp/phòng (006) và phim/phân phối (008) từ máy chủ → thay dữ liệu mẫu trong app */
   async function reloadCatalog() {
     if (!sb || !v6) return;
-    const [c, r, st] = await Promise.all([sb.from("cinemas").select("*").order("id"), sb.from("rooms").select("*").order("id"), sb.from("app_settings").select("*")]);
+    const [c, r, st] = await Promise.all([sb.from("rap").select("*").order("id"), sb.from("phong").select("*").order("id"), sb.from("thiet_lap").select("*")]);
     const cat = { cinemas: c.error ? null : c.data, rooms: r.error ? null : r.data, settings: st.error ? null : st.data };
     v23 = !st.error;
-    if (v8) { const [f, cf, st] = await Promise.all([sb.from("films").select("*").order("created_at"), sb.from("cinema_films").select("*"), sb.from("seat_types").select("*")]); cat.films = f.error ? null : f.data; cat.cinemaFilms = cf.error ? null : cf.data; v11 = !st.error; cat.seatTypes = st.error ? null : st.data; const pt = await sb.from("price_tiers").select("*"); cat.priceTiers = pt.error ? null : pt.data; v15 = !pt.error; }
+    if (v8) { const [f, cf, st] = await Promise.all([sb.from("phim").select("*").order("tao_luc"), sb.from("phim_rap").select("*"), sb.from("loai_ghe").select("*")]); cat.films = f.error ? null : f.data; cat.cinemaFilms = cf.error ? null : cf.data; v11 = !st.error; cat.seatTypes = st.error ? null : st.data; const pt = await sb.from("bang_gia").select("*"); cat.priceTiers = pt.error ? null : pt.data; v15 = !pt.error; }
     applyCatalog(cat);
   }
   const DEVICE = (() => { try { let d = localStorage.getItem("cinevin-device"); if (!d) { d = rid("DV", 8); localStorage.setItem("cinevin-device", d); } return d; } catch (e) { return rid("DV", 8); } })();
   const emit = () => listeners.forEach(f => f(status));
 
-  // mã rạp: cột cinema_id (006) hoặc suy từ mã phòng "<rạp>-<phòng>"; dữ liệu cũ phòng "R1" → rạp đầu tiên
-  const mapShow = r => ({ id: r.id, filmId: r.film_id, roomId: r.room_id, cinemaId: r.cinema_id || (String(r.room_id).includes("-") ? String(r.room_id).split("-")[0] : "086"), format: r.format || null, start: r.start_at, end: r.end_at, status: r.status || "on", cancelReason: r.cancel_reason || null });
-  const mapTicket = r => ({ code: r.code, orderId: r.order_id, ownerUser: r.owner_user || null, viewerUser: r.viewer_user || null, device: r.device_id, owner: r.device_id === DEVICE && r.channel === "Online" ? "user" : "other", showId: r.show_id, seat: r.seat, viewerName: r.viewer_name, aud: r.aud, verified: r.verified, needDoc: r.need_doc, reason: r.reason, price: Number(r.price), status: r.status, channel: r.channel });
-  const mapMember = m => ({ id: m.card, card: m.card, idx: m.idx, name: m.name, dob: m.dob, cls: m.cls, entered: m.entered, spot: m.spot });
-  const mapGroup = (g, members) => ({ id: g.code, code: g.code, showId: g.show_id, seats: g.seats, teacher: g.teacher, teacherKey: g.teacher_key, org: g.org, total: Number(g.total), status: g.status, counted: g.counted, enteredCount: g.entered_count, faceOk: g.face_ok, faceScore: g.face_score, students: members.map(mapMember).sort((a, b) => a.idx - b.idx) });
-  const mapLog = l => ({ t: l.t, type: l.type, msg: l.msg, ok: l.ok });
+  /* Dòng CSDL (tên bảng/cột tiếng Việt – migration 025, đối chiếu ở supabase/ten_tieng_viet.md) → đối tượng trong app (giữ tên cũ). */
+  // mã rạp: cột rap_id (006) hoặc suy từ mã phòng "<rạp>-<phòng>"; dữ liệu cũ phòng "R1" → rạp đầu tiên
+  const mapShow = r => ({ id: r.id, filmId: r.phim_id, roomId: r.phong_id, cinemaId: r.rap_id || (String(r.phong_id).includes("-") ? String(r.phong_id).split("-")[0] : "086"), format: r.dinh_dang || null, start: r.bat_dau, end: r.ket_thuc, status: r.trang_thai || "on", cancelReason: r.ly_do_huy || null });
+  const mapTicket = r => ({ code: r.ma, orderId: r.ma_don, ownerUser: r.chu_so_huu || null, viewerUser: r.nguoi_xem || null, device: r.thiet_bi_id, owner: r.thiet_bi_id === DEVICE && r.kenh === "Online" ? "user" : "other", showId: r.suat_id, seat: r.ghe, viewerName: r.ten_nguoi_xem, aud: r.doi_tuong, verified: r.da_xac_minh, needDoc: r.can_giay_to, reason: r.ly_do, price: Number(r.gia), status: r.trang_thai, channel: r.kenh });
+  const mapMember = m => ({ id: m.ma_the, card: m.ma_the, idx: m.stt, name: m.ten, dob: m.ngay_sinh, cls: m.lop, entered: m.da_vao, spot: m.soat_ngau_nhien });
+  const mapGroup = (g, members) => ({ id: g.ma, code: g.ma, showId: g.suat_id, seats: g.cac_ghe, teacher: g.giao_vien, teacherKey: g.ma_giao_vien, org: g.to_chuc, total: Number(g.tong_tien), status: g.trang_thai, counted: g.so_dem, enteredCount: g.so_da_vao, faceOk: g.khop_mat, faceScore: g.diem_mat, students: members.map(mapMember).sort((a, b) => a.idx - b.idx) });
+  const mapLog = l => ({ t: l.thoi_diem, type: l.loai, msg: l.noi_dung, ok: l.thanh_cong });
+  const mapLock = l => ({ st: l.trang_thai, by: l.ma_giu, until: l.giu_den, grp: l.theo_doan, id: l.id });
+  const mapVerif = v => ({ id: v.id, created_at: v.tao_luc, kind: v.loai, ok: v.thanh_cong, citizen_key: v.ma_cong_dan, account_name: v.ten_tai_khoan, device_id: v.thiet_bi_id, method: v.phuong_thuc, liveness: v.nguoi_that, score: v.diem_so, distance: v.khoang_cach, detail: v.chi_tiet });
 
   async function rpc(name, args) { const { data, error } = await sb.rpc(name, args); if (error) throw error; return data; }
 
@@ -43,28 +46,28 @@ const Remote = (() => {
       // PostgREST trả tối đa 1000 dòng/truy vấn: chuỗi 7 rạp có hàng nghìn khoá ghế → tải theo trang
       const all = async build => { const out = []; for (let from = 0; ; from += 1000) { const { data, error } = await build().range(from, from + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; } };
       const [shRows, tkRows, gr, lg] = await Promise.all([
-        all(() => sb.from("shows").select("*").gte("start_at", since.toISOString()).order("start_at")),
-        all(() => sb.from("tickets").select("*").gte("created_at", since.toISOString()).order("created_at")),
-        sb.from("groups").select("*, group_members(*)").gte("created_at", since.toISOString()),
-        sb.from("audit_logs").select("*").order("id", { ascending: false }).limit(300),
+        all(() => sb.from("suat_chieu").select("*").gte("bat_dau", since.toISOString()).order("bat_dau")),
+        all(() => sb.from("ve").select("*").gte("tao_luc", since.toISOString()).order("tao_luc")),
+        sb.from("doan").select("*, thanh_vien_doan(*)").gte("tao_luc", since.toISOString()),
+        sb.from("nhat_ky").select("*").order("id", { ascending: false }).limit(300),
       ]);
       for (const r of [gr, lg]) if (r.error) throw r.error;
       const sh = { data: shRows }, tk = { data: tkRows }, ids = sh.data.map(r => r.id);
-      // mã suất nằm ngay trong URL (show_id=in.(…)): cả nghìn suất thì URL dài hơn giới hạn của cổng Supabase → 400 Bad Request, cả web rơi về ngoại tuyến.
+      // mã suất nằm ngay trong URL (suat_id=in.(…)): cả nghìn suất thì URL dài hơn giới hạn của cổng Supabase → 400 Bad Request, cả web rơi về ngoại tuyến.
       // Chia lô 100 mã (URL ~2 KB), tải song song rồi gộp lại.
       const lots = []; for (let i = 0; i < ids.length; i += 100) lots.push(ids.slice(i, i + 100));
-      const lk = { data: (await Promise.all(lots.map(part => all(() => sb.from("seat_locks").select("*").in("show_id", part).order("show_id").order("seat"))))).flat() };
+      const lk = { data: (await Promise.all(lots.map(part => all(() => sb.from("giu_ghe").select("*").in("suat_id", part).order("suat_id").order("ghe"))))).flat() };
       // suất kiểu cũ (phòng "R1", trước khi có chuỗi rạp) được ẩn khi đã có suất mang mã rạp; reset_demo xoá hẳn
-      const legacy = r => !String(r.room_id).includes("-"), rowsSh = sh.data.some(r => !legacy(r)) ? sh.data.filter(r => !legacy(r)) : sh.data;
+      const legacy = r => !String(r.phong_id).includes("-"), rowsSh = sh.data.some(r => !legacy(r)) ? sh.data.filter(r => !legacy(r)) : sh.data;
       S.shows = rowsSh.map(mapShow);
       S.seats = {}; S.shows.forEach(s => S.seats[s.id] = {});
-      lk.data.forEach(l => { if (S.seats[l.show_id]) S.seats[l.show_id][l.seat] = { st: l.status, by: l.hold_id, until: l.until, grp: l.grp, id: l.id }; });
+      lk.data.forEach(l => { if (S.seats[l.suat_id]) S.seats[l.suat_id][l.ghe] = mapLock(l); });
       S.tickets = tk.data.map(mapTicket).filter(t => S.seats[t.showId]);
-      S.groups = gr.data.filter(g => S.seats[g.show_id]).map(g => mapGroup(g, g.group_members || []));
+      S.groups = gr.data.filter(g => S.seats[g.suat_id]).map(g => mapGroup(g, g.thanh_vien_doan || []));
       S.logs = lg.data.map(mapLog);
       // bảng nhật ký xác thực (migration 002) – có thì tải, chưa có thì bỏ qua
-      const vf = await sb.from("verifications").select("*").order("id", { ascending: false }).limit(60);
-      v2 = !vf.error; S.verifs = v2 ? vf.data : [];
+      const vf = await sb.from("xac_minh").select("*").order("id", { ascending: false }).limit(60);
+      v2 = !vf.error; S.verifs = v2 ? vf.data.map(mapVerif) : [];
       await hasV4(); await hasV5(); await hasV21();
       subscribe(S, onChange);
       online = true; status = "online"; emit();
@@ -77,24 +80,24 @@ const Remote = (() => {
   function subscribe(S, onChange) {
     const on = (table, fn) => ch.on("postgres_changes", { event: "*", schema: "public", table }, p => { try { fn(p); onChange(table); } catch (e) { console.warn(e); } });
     const ch = sb.channel("cinevin-db");
-    on("shows", p => { if (p.eventType === "DELETE") { S.shows = S.shows.filter(s => s.id !== p.old.id); return; } const s = mapShow(p.new), i = S.shows.findIndex(x => x.id === s.id); i >= 0 ? S.shows[i] = s : S.shows.push(s); S.seats[s.id] ||= {}; });
-    // chỉ đăng ký bảng đã có trên máy chủ: kênh realtime có bảng không tồn tại sẽ lỗi cả kênh (mất cả seat_locks)
-    for (const t of [...(v6 ? ["cinemas"] : []), ...(v8 ? ["rooms", "films", "cinema_films"] : []), ...(v11 ? ["seat_types"] : []), ...(v15 ? ["price_tiers"] : []), ...(v23 ? ["app_settings"] : [])]) on(t, () => { clearTimeout(catTimer); catTimer = setTimeout(() => reloadCatalog().then(() => onChange(t)).catch(() => {}), 400); });
-    on("seat_locks", p => {
+    on("suat_chieu", p => { if (p.eventType === "DELETE") { S.shows = S.shows.filter(s => s.id !== p.old.id); return; } const s = mapShow(p.new), i = S.shows.findIndex(x => x.id === s.id); i >= 0 ? S.shows[i] = s : S.shows.push(s); S.seats[s.id] ||= {}; });
+    // chỉ đăng ký bảng đã có trên máy chủ: kênh realtime có bảng không tồn tại sẽ lỗi cả kênh (mất cả giu_ghe)
+    for (const t of [...(v6 ? ["rap"] : []), ...(v8 ? ["phong", "phim", "phim_rap"] : []), ...(v11 ? ["loai_ghe"] : []), ...(v15 ? ["bang_gia"] : []), ...(v23 ? ["thiet_lap"] : [])]) on(t, () => { clearTimeout(catTimer); catTimer = setTimeout(() => reloadCatalog().then(() => onChange(t)).catch(() => {}), 400); });
+    on("giu_ghe", p => {
       if (p.eventType === "DELETE") {
         // sau 019 khoá chính là id số: sự kiện DELETE có thể chỉ mang id (khi bảng chưa đặt replica identity full) → tìm theo id
-        if (p.old.show_id && S.seats[p.old.show_id]) delete S.seats[p.old.show_id][p.old.seat];
+        if (p.old.suat_id && S.seats[p.old.suat_id]) delete S.seats[p.old.suat_id][p.old.ghe];
         else if (p.old.id != null) for (const sid in S.seats) for (const seat in S.seats[sid]) if (S.seats[sid][seat].id === p.old.id) { delete S.seats[sid][seat]; return; }
         return;
       }
-      const l = p.new; (S.seats[l.show_id] ||= {})[l.seat] = { st: l.status, by: l.hold_id, until: l.until, grp: l.grp, id: l.id }; });
-    on("tickets", p => { if (p.eventType === "DELETE") { S.tickets = S.tickets.filter(t => t.code !== p.old.code); return; } const t = mapTicket(p.new), i = S.tickets.findIndex(x => x.code === t.code); i >= 0 ? S.tickets[i] = { ...t, ownerUser: t.ownerUser || S.tickets[i].ownerUser, viewerUser: t.viewerUser || S.tickets[i].viewerUser } : S.tickets.push(t); });
-    on("groups", p => { if (p.eventType === "DELETE") { S.groups = S.groups.filter(g => g.code !== p.old.code); return; } const old = S.groups.find(x => x.code === p.new.code); const g = mapGroup(p.new, []); g.students = old ? old.students : []; old ? Object.assign(old, g) : S.groups.push(g); });
-    on("group_members", p => { if (p.eventType === "DELETE") return; const m = mapMember(p.new), g = S.groups.find(x => x.code === p.new.group_code); if (!g) return; const i = g.students.findIndex(x => x.card === m.card); i >= 0 ? Object.assign(g.students[i], m) : (g.students.push(m), g.students.sort((a, b) => a.idx - b.idx)); });
-    on("audit_logs", p => { if (p.eventType === "INSERT") { S.logs.unshift(mapLog(p.new)); S.logs = S.logs.slice(0, 400); } });
+      const l = p.new; (S.seats[l.suat_id] ||= {})[l.ghe] = mapLock(l); });
+    on("ve", p => { if (p.eventType === "DELETE") { S.tickets = S.tickets.filter(t => t.code !== p.old.ma); return; } const t = mapTicket(p.new), i = S.tickets.findIndex(x => x.code === t.code); i >= 0 ? S.tickets[i] = { ...t, ownerUser: t.ownerUser || S.tickets[i].ownerUser, viewerUser: t.viewerUser || S.tickets[i].viewerUser } : S.tickets.push(t); });
+    on("doan", p => { if (p.eventType === "DELETE") { S.groups = S.groups.filter(g => g.code !== p.old.ma); return; } const old = S.groups.find(x => x.code === p.new.ma); const g = mapGroup(p.new, []); g.students = old ? old.students : []; old ? Object.assign(old, g) : S.groups.push(g); });
+    on("thanh_vien_doan", p => { if (p.eventType === "DELETE") return; const m = mapMember(p.new), g = S.groups.find(x => x.code === p.new.ma_doan); if (!g) return; const i = g.students.findIndex(x => x.card === m.card); i >= 0 ? Object.assign(g.students[i], m) : (g.students.push(m), g.students.sort((a, b) => a.idx - b.idx)); });
+    on("nhat_ky", p => { if (p.eventType === "INSERT") { S.logs.unshift(mapLog(p.new)); S.logs = S.logs.slice(0, 400); } });
     ch.subscribe(st => { status = st === "SUBSCRIBED" ? "online" : (st === "CLOSED" || st === "CHANNEL_ERROR" || st === "TIMED_OUT") ? "reconnecting" : status; emit(); });
-    if (v2) sb.channel("cinevin-verif").on("postgres_changes", { event: "INSERT", schema: "public", table: "verifications" }, p => {
-      S.verifs = [p.new, ...(S.verifs || []).filter(v => v.id !== p.new.id)].slice(0, 100); onChange("verifications");
+    if (v2) sb.channel("cinevin-verif").on("postgres_changes", { event: "INSERT", schema: "public", table: "xac_minh" }, p => {
+      S.verifs = [mapVerif(p.new), ...(S.verifs || []).filter(v => v.id !== p.new.id)].slice(0, 100); onChange("xac_minh");
     }).subscribe();
   }
   /** Đã chạy migration 004 (đăng nhập + QR ký) chưa: gọi thử session_info với token rỗng */
@@ -169,9 +172,9 @@ const Remote = (() => {
   }
 
   /** Tìm một vé chưa có trong bộ nhớ (ví dụ vừa bán ở máy khác, realtime chưa kịp tới). */
-  async function fetchTicket(code) { const { data } = await sb.from("tickets").select("*").eq("code", code).maybeSingle(); return data ? mapTicket(data) : null; }
-  async function fetchSeatTicket(show, seat) { const { data } = await sb.from("tickets").select("*").eq("show_id", show).eq("seat", seat).neq("status", "refunded").order("created_at", { ascending: false }).limit(1); return data && data[0] ? mapTicket(data[0]) : null; }
-  async function fetchGroup(code) { const { data } = await sb.from("groups").select("*, group_members(*)").eq("code", code).maybeSingle(); return data ? mapGroup(data, data.group_members || []) : null; }
+  async function fetchTicket(code) { const { data } = await sb.from("ve").select("*").eq("ma", code).maybeSingle(); return data ? mapTicket(data) : null; }
+  async function fetchSeatTicket(show, seat) { const { data } = await sb.from("ve").select("*").eq("suat_id", show).eq("ghe", seat).neq("trang_thai", "refunded").order("tao_luc", { ascending: false }).limit(1); return data && data[0] ? mapTicket(data[0]) : null; }
+  async function fetchGroup(code) { const { data } = await sb.from("doan").select("*, thanh_vien_doan(*)").eq("ma", code).maybeSingle(); return data ? mapGroup(data, data.thanh_vien_doan || []) : null; }
 
   return {
     init, rpc, fetchTicket, fetchSeatTicket, fetchGroup, ensureClient, hasV4, hasV5, DEVICE,

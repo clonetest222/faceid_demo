@@ -52,7 +52,7 @@ async function finalize(code: number | string, paidAmount: number) {
     ? { state: "paid_unsold", error: error.message, amount: paidAmount }   // tiền đã về nhưng bán lỗi (hết hạn giữ…) → quầy hoàn tiền theo mã đơn
     : { state: "sold", result: data, amount: paidAmount };
   if (!error && data && typeof data === "object" && Number((data as { paid?: number }).paid) !== p.amount) (out as Record<string, unknown>).mismatch = true;
-  await sb.from("audit_logs").insert({ type: "pay", ok: !error, msg: `payOS #${code} đơn ${p.hold}: nhận ${paidAmount} đ${error ? " – BÁN LỖI " + error.message + " → cần hoàn tiền" : ""}` });
+  await sb.from("nhat_ky").insert({ loai: "pay", thanh_cong: !error, noi_dung: `payOS #${code} đơn ${p.hold}: nhận ${paidAmount} đ${error ? " – BÁN LỖI " + error.message + " → cần hoàn tiền" : ""}` });
   await redis(["SET", pkey(code) + ":done", JSON.stringify(out), "EX", 86400]);
   return out;
 }
@@ -84,8 +84,8 @@ Deno.serve(async (req) => {
       // ghế phải đang thuộc đơn này ở Postgres, còn hạn
       const sb = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
       const seats = args.p_tickets.map((t: { seat: string }) => String(t.seat));
-      const { data: locks } = await sb.from("seat_locks").select("seat, until").match({ show_id: show, hold_id: hold, status: "held" }).in("seat", seats);
-      const until = Math.min(...(locks || []).map(l => new Date(l.until).getTime()));
+      const { data: locks } = await sb.from("giu_ghe").select("ghe, giu_den").match({ suat_id: show, ma_giu: hold, trang_thai: "held" }).in("ghe", seats);
+      const until = Math.min(...(locks || []).map(l => new Date(l.giu_den).getTime()));
       if (!locks || locks.length !== seats.length || !(until > Date.now() + 60_000)) return json({ error: "hold_expired" }, 409);
 
       const orderCode = Number(String(Date.now()).slice(-9) + String(Math.floor(Math.random() * 1000)).padStart(3, "0"));

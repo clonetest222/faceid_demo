@@ -218,20 +218,21 @@ const room = id => S.rooms.find(r => r.id === id) || S.rooms[0];
 const cinema = id => CINEMAS.find(c => c.id === id) || CINEMAS[0];
 const cinemaOf = sh => cinema(sh && (sh.cinemaId || String(sh.roomId || "").split("-")[0]));
 const cities = () => [...new Set(CINEMAS.filter(c => c.active !== false).map(c => c.city))];
-/* ---------- danh mục từ máy chủ (migration 006/008): rạp, phòng, phim, phân phối – thay cho dữ liệu mẫu ---------- */
+/* ---------- danh mục từ máy chủ (migration 006/008): rạp, phòng, phim, phân phối – thay cho dữ liệu mẫu ----------
+   Dòng nhận vào là dòng CSDL, tên cột tiếng Việt (migration 025 – supabase/ten_tieng_viet.md); đối tượng trong app giữ tên cũ. */
 const DIST = new Set();   // cặp "rạp|phim" đã bị bỏ phân phối
 const SEED_ORDER = CINEMAS.map(c => c.id);   // giữ thứ tự hiển thị như dữ liệu mẫu (rạp nhà trước), rạp mới thêm xếp sau theo mã
 const seedRank = id => { const i = SEED_ORDER.indexOf(id); return i < 0 ? 1000 + Number(id) : i; };
 function applyCatalog({ cinemas, rooms, films, cinemaFilms, seatTypes, priceTiers, settings } = {}) {
   applyHoldCfg(cinemas, settings);
-  if (cinemas && cinemas.length) { CINEMAS.length = 0; [...cinemas].sort((a, b) => seedRank(a.id) - seedRank(b.id)).forEach(c => CINEMAS.push({ id: c.id, name: c.name, city: c.city, district: c.district || "", address: c.address || "", hotline: c.hotline || "", tier: c.tier || "B", prices: c.prices && c.prices.weekday ? c.prices : null, active: c.active !== false })); }
-  if (rooms && rooms.length) { ROOMS.length = 0; rooms.forEach(r => ROOMS.push({ id: r.id, cinemaId: r.cinema_id, name: r.name, kind: r.kind || "2D", rows: r.rows, cols: r.cols, vip: r.vip || [], vipSeats: r.vip_seats || [], couple: r.couple || [], blocked: r.blocked || [], seatMap: r.seat_map || {}, active: r.active !== false, note: r.note || "", layout: r.layout !== undefined ? r.layout : ((ROOMS_LOCAL_LAYOUT[r.id]) || null) })); S.rooms = ROOMS; }
-  if (films && films.length) { FILMS.length = 0; films.forEach(f => { FILMS.push({ id: f.id, title: f.title, rating: f.rating, dur: f.dur, genre: f.genre || "", img: localImg(f.img) || null, active: f.active !== false, release: null });
+  if (cinemas && cinemas.length) { CINEMAS.length = 0; [...cinemas].sort((a, b) => seedRank(a.id) - seedRank(b.id)).forEach(c => CINEMAS.push({ id: c.id, name: c.ten, city: c.thanh_pho, district: c.quan_huyen || "", address: c.dia_chi || "", hotline: c.duong_day_nong || "", tier: c.hang || "B", prices: c.gia_ve && c.gia_ve.weekday ? c.gia_ve : null, active: c.hoat_dong !== false })); }
+  if (rooms && rooms.length) { ROOMS.length = 0; rooms.forEach(r => ROOMS.push({ id: r.id, cinemaId: r.rap_id, name: r.ten, kind: r.loai || "2D", rows: r.so_hang, cols: r.so_cot, vip: r.hang_vip || [], vipSeats: r.ghe_vip || [], couple: r.ghe_doi || [], blocked: r.ghe_khoa || [], seatMap: r.so_do_ghe || {}, active: r.hoat_dong !== false, note: r.ghi_chu || "", layout: r.bo_cuc !== undefined ? r.bo_cuc : ((ROOMS_LOCAL_LAYOUT[r.id]) || null) })); S.rooms = ROOMS; }
+  if (films && films.length) { FILMS.length = 0; films.forEach(f => { FILMS.push({ id: f.id, title: f.tieu_de, rating: f.do_tuoi, dur: f.thoi_luong, genre: f.the_loai || "", img: localImg(f.anh) || null, active: f.hoat_dong !== false, release: null });
       // migration 020: mô tả, ngày khởi chiếu, trạng thái… lưu trên máy chủ → ghi đè bộ mẫu trong js/films-cgv.js
-      if (f.synopsis != null || f.release_at || f.status) CGV_BY_ID[f.id] = { ...(CGV_BY_ID[f.id] || {}), id: f.id, desc: f.synopsis || (CGV_BY_ID[f.id] || {}).desc || "", release: f.release_at || null, soon: f.status === "soon", backdrop: localImg(f.backdrop || f.img) || null, director: f.director || "", cast: f.cast_names || "", unrated: !!f.unrated, hot: !!f.hot }; }); S.films = FILMS; }
-  if (seatTypes && seatTypes.length) setSeatTypes(seatTypes.map(t => ({ id: t.id, name: t.name, persons: t.persons || 1, surchargeA: Number(t.surcharge_a) || 0, surchargeB: Number(t.surcharge_b) || 0, fixedA: t.fixed_a == null ? null : Number(t.fixed_a), fixedB: t.fixed_b == null ? null : Number(t.fixed_b), color: t.color || "gray", icon: t.icon || null, sellable: t.sellable !== false, sort: t.sort ?? 100, builtin: !!t.builtin, active: t.active !== false })));
-  if (priceTiers && priceTiers.length) priceTiers.forEach(t => { if (t.prices && t.prices.weekday) PRICE_TIERS[t.id] = { ...PRICE_TIERS[t.id], ...t.prices }; });
-  if (cinemaFilms) { DIST.clear(); cinemaFilms.forEach(x => { if (!x.active) DIST.add(x.cinema_id + "|" + x.film_id); }); }
+      if (f.tom_tat != null || f.khoi_chieu || f.trang_thai) CGV_BY_ID[f.id] = { ...(CGV_BY_ID[f.id] || {}), id: f.id, desc: f.tom_tat || (CGV_BY_ID[f.id] || {}).desc || "", release: f.khoi_chieu || null, soon: f.trang_thai === "soon", backdrop: localImg(f.anh_nen || f.anh) || null, director: f.dao_dien || "", cast: f.dien_vien || "", unrated: !!f.chua_phan_loai, hot: !!f.noi_bat }; }); S.films = FILMS; }
+  if (seatTypes && seatTypes.length) setSeatTypes(seatTypes.map(t => ({ id: t.id, name: t.ten, persons: t.so_nguoi || 1, surchargeA: Number(t.phu_thu_a) || 0, surchargeB: Number(t.phu_thu_b) || 0, fixedA: t.gia_co_dinh_a == null ? null : Number(t.gia_co_dinh_a), fixedB: t.gia_co_dinh_b == null ? null : Number(t.gia_co_dinh_b), color: t.mau_sac || "gray", icon: t.bieu_tuong || null, sellable: t.ban_duoc !== false, sort: t.thu_tu ?? 100, builtin: !!t.co_san, active: t.hoat_dong !== false })));
+  if (priceTiers && priceTiers.length) priceTiers.forEach(t => { if (t.gia_ve && t.gia_ve.weekday) PRICE_TIERS[t.id] = { ...PRICE_TIERS[t.id], ...t.gia_ve }; });
+  if (cinemaFilms) { DIST.clear(); cinemaFilms.forEach(x => { if (!x.hoat_dong) DIST.add(x.rap_id + "|" + x.phim_id); }); }
 }
 const filmAt = (cid, fid) => !DIST.has(cid + "|" + fid);
 /** Phim đang chiếu được tại một rạp: còn hoạt động và được phân phối */
@@ -430,7 +431,7 @@ const soldCount = s => Object.values(S.seats[s.id] || {}).filter(x => x.st === "
    Bấm "Tiếp tục thanh toán" → draftHold() gọi hold_seat cho cả đơn (d.until = hạn giữ, đồng hồ 5 phút chạy từ đây).
    Quay lại sơ đồ → draftUnhold() nhả giữ, vẫn nhớ ghế đã chọn. */
 /* Giữ ghế bằng Redis distributed lock (Edge Function seat-lock): một script Lua nguyên tử giữ cả đơn hoặc không ghế nào,
-   khoá mang mã đơn + tự hết hạn; Postgres (seat_locks, khoá chính show_id+seat) vẫn là chốt cuối.
+   khoá mang mã đơn + tự hết hạn; Postgres (bảng giu_ghe, khoá suat_id+ghe) vẫn là chốt cuối.
    Hàm chưa deploy / chưa cấu hình Redis → trả null để dùng hold_seat trực tiếp như trước. */
 let SEAT_LOCK = true;
 async function seatLock(action, showId, seats, hold, ttlMs) {
@@ -517,13 +518,13 @@ const HOLD_MAX_MIN = 15, HOLD_KEY = "cinevin-hold-v1";
 const HOLD_CFG = (() => { try { const o = JSON.parse(localStorage.getItem(HOLD_KEY)); if (o && typeof o === "object") return { chain: o.chain || 5, byCinema: o.byCinema || {} }; } catch (e) {} return { chain: 5, byCinema: {} }; })();
 const holdSave = () => { try { localStorage.setItem(HOLD_KEY, JSON.stringify(HOLD_CFG)); } catch (e) {} };
 window.addEventListener("storage", e => { if (e.key === HOLD_KEY && e.newValue) try { Object.assign(HOLD_CFG, JSON.parse(e.newValue)); } catch (x) {} });   // tab quản lý sửa → tab khách nhận ngay
-let HOLD_SERVER = false;   // máy chủ đã chạy migration 023: số phút lấy từ cinemas.hold_min + app_settings, sửa qua save_hold_min_s
+let HOLD_SERVER = false;   // máy chủ đã chạy migration 023: số phút lấy từ rap.phut_giu + thiet_lap (025), sửa qua save_hold_min_s
 /** Nhận số phút giữ ghế từ máy chủ (gọi trong applyCatalog) */
 function applyHoldCfg(cinemas, settings) {
-  if (!cinemas || !cinemas.length || !("hold_min" in cinemas[0])) return;
+  if (!cinemas || !cinemas.length || !("phut_giu" in cinemas[0])) return;
   HOLD_SERVER = true; HOLD_CFG.byCinema = {};
-  cinemas.forEach(c => { if (c.hold_min) HOLD_CFG.byCinema[c.id] = c.hold_min; });
-  const s = (settings || []).find(x => x.key === "hold_min"); if (s && Number(s.value) >= 1) HOLD_CFG.chain = Number(s.value);
+  cinemas.forEach(c => { if (c.phut_giu) HOLD_CFG.byCinema[c.id] = c.phut_giu; });
+  const s = (settings || []).find(x => x.khoa === "hold_min"); if (s && Number(s.gia_tri) >= 1) HOLD_CFG.chain = Number(s.gia_tri);
 }
 const holdMinCinema = cid => HOLD_CFG.byCinema[cid] || HOLD_CFG.chain || 5;
 const holdMinFor = showId => { const sh = show(showId); return holdMinCinema(sh ? cinemaOf(sh).id : null); };

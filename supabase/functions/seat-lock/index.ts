@@ -4,7 +4,7 @@
 //   1. Redis: một script Lua chạy NGUYÊN TỬ trên Redis (không lệnh nào chen vào giữa) kiểm tra mọi ghế của đơn,
 //      ghế nào đang thuộc đơn khác thì trả về ghế đó và KHÔNG đặt khoá nào (tất cả hoặc không).
 //      Còn trống thì SET seat -> mã đơn kèm PX (tự hết hạn sau hạn giữ) → người thứ hai nhận "taken" ngay, không chạm DB.
-//   2. Postgres: hold_seat ghi seat_locks có khoá chính (show_id, seat) – chốt cuối nếu Redis mất dữ liệu / hết hạn sớm,
+//   2. Postgres: hold_seat ghi bảng giu_ghe (giữ ghế) có khoá duy nhất (suat_id, ghe) – chốt cuối nếu Redis mất dữ liệu / hết hạn sớm,
 //      và để sơ đồ ghế realtime của mọi máy thấy ghế "đang giữ". Bán vé (sell_order) chỉ nhận ghế đơn này đang giữ, còn hạn.
 //   3. Nhả khoá: script Lua chỉ xoá khoá có giá trị đúng mã đơn (token) – đơn A không thể nhả ghế đơn B đang giữ.
 //
@@ -85,7 +85,7 @@ Deno.serve(async (req) => {
     for (const s of list) {
       const { data, error } = await sb.rpc("hold_seat", { p_show: show, p_seat: s, p_hold: hold, p_until: until });
       if (!error && data !== true) {   // đơn này đã giữ ghế đó ở DB từ lần trước → gia hạn, không coi là mất ghế
-        const { data: mine } = await sb.from("seat_locks").update({ until }).match({ show_id: show, seat: s, hold_id: hold, status: "held" }).select("seat");
+        const { data: mine } = await sb.from("giu_ghe").update({ giu_den: until }).match({ suat_id: show, ghe: s, ma_giu: hold, trang_thai: "held" }).select("ghe");
         if (mine && mine.length) continue;
       }
       if (error || data !== true) {
