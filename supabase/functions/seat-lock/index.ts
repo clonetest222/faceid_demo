@@ -45,13 +45,25 @@ async function redis(cmd: (string | number)[]) {
   return b.result;
 }
 
+// số phút giữ ghế quản lý đặt cho rạp của suất (migration 023: hold_min_for) – nhớ 60 s; chưa chạy 023 → 15 phút như cũ
+const HOLD_CACHE = new Map<string, { min: number; at: number }>();
+// deno-lint-ignore no-explicit-any
+async function holdMinFor(sb: any, show: string) {
+  const c = HOLD_CACHE.get(show);
+  if (c && Date.now() - c.at < 60_000) return c.min;
+  const { data, error } = await sb.rpc("hold_min_for", { p_show: show });
+  const min = !error && Number(data) >= 1 && Number(data) <= 15 ? Number(data) : 15;
+  HOLD_CACHE.set(show, { min, at: Date.now() });
+  return min;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const { action, show, seats, hold, ttl_ms } = await req.json();
     if (action === "ping") return json({ ok: true, redis: await redis(["PING"]) });   // web gọi khi mở sơ đồ ghế để hàm "nóng" sẵn, lần bấm ghế đầu không phải chờ khởi động
     const list: string[] = Array.isArray(seats) ? [...new Set(seats.map((s: string) => String(s).toUpperCase()))].sort() : [];
-    if (!ID.test(String(show || "")) || !ID.test(String(hold || "")) || !list.length || list.length > 20 || !list.every(s => SEAT.test(s)))
+    if (!ID.test(String(show || "")) || !ID.test(String(hold || "")) || !list.length || list.length > 500 ||   /* vé đoàn không giới hạn số ghế – chặn ở mức cả phòng lớn nhất */ !list.every(s => SEAT.test(s)))
       return json({ error: "bad_request" }, 400);
     const keys = list.map(s => key(show, s));
     const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -63,7 +75,8 @@ Deno.serve(async (req) => {
     }
     if (action !== "hold") return json({ error: "bad_action" }, 400);
 
-    const ttl = Math.max(30_000, Math.min(15 * 60_000, Number(ttl_ms) || 5 * 60_000));
+    // hạn giữ không vượt số phút quản lý đặt cho rạp (+30 s bù lệch giờ) – máy khách / bot gửi ttl dài hơn cũng bị cắt
+    const ttl = Math.max(30_000, Math.min((await holdMinFor(sb, show)) * 60_000 + 30_000, Number(ttl_ms) || 5 * 60_000));
     // 1) khoá Redis nguyên tử cho cả đơn
     const idx = await redis(["EVAL", LUA_HOLD, keys.length, ...keys, hold, ttl]);
     if (idx !== 0) return json({ ok: false, taken: list[idx - 1], by: "redis" });

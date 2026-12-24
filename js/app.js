@@ -631,7 +631,7 @@ const A = {
   // Bấm ghế CHỈ ghi vào đơn nháp trên máy – chưa giữ ghế trên máy chủ; ghế được giữ khi sang bước thanh toán (draftHold ở data.js)
   async "toggle-seat"(el) { const d = S.draft, list = el.dataset.group ? el.dataset.group.split(",") : [el.dataset.seat];
     if (!d || !show(d.showId)) return go("lich");   // đơn đã bị huỷ (hết hạn / huỷ ở tab khác) trong lúc sơ đồ còn hiển thị
-    if (list.some(sid => SEAT_PENDING.has(sid))) return;   // ghế đang rung chờ Redis trả lời
+    if (list.some(sid => SEAT_PENDING.has(sid))) return;   // ghế đang chờ Redis trả lời
     if (SEAT_LOCK && ON()) return seatPick(d, list);   // khoá Redis ngay lúc bấm ghế
     draftUnhold();   // còn giữ từ bước thanh toán (bấm lùi) → nhả, quay về trạng thái đang chọn
     if (list.some(sid => d.seats.includes(sid))) { d.seats = d.seats.filter(sid => !list.includes(sid)); if (d.seats.length <= S.params.maxTickets) d.group = false; }
@@ -786,13 +786,22 @@ const A = {
   "seat-sit"() { const n = Seat3D.near; if (n) seatSit(n.id); },
   // gợi ý ghế đẹp: ghế trống có góc nhìn tốt nhất (giữa phòng, chính diện), cả nhóm ghế đôi phải trống
   async "seat-best"() { const d = S.draft; if (!d) return; const sh = show(d.showId), r = room(sh.roomId), groups = seatGroups(r);
-    if (d.seats.length >= GROUP_MAX) return toast(`Vé đoàn tối đa ${GROUP_MAX} ghế mỗi đơn`);
     const free = sid => !seatState(sh.id, sid) && seatType(seatKind(r, sid)).sellable && !d.seats.includes(sid) && !myTickets().some(t => t.showId === sh.id && t.seat === sid && t.status !== "refunded");
     const prio = Seat3D.PRIO[S.view.seatPriority] ? S.view.seatPriority : "balanced", sid = Seat3D.best(r, free, groups, prio); if (!sid) return toast("Hết ghế trống");
     const g = groups.get(sid), q = Seat3D.rate(r, sid, prio); A["toggle-seat"]({ dataset: { seat: sid, group: g && g.length > 1 ? g.join(",") : undefined } }); toast(`Ghế tốt nhất: ${sid} · ${q.text} · ${q.score100}/100`); },
   // sang bước thanh toán: lúc này mới giữ ghế trên máy chủ (5 phút); ghế vừa bị người khác lấy → ở lại sơ đồ để chọn ghế khác
   async "to-checkout"(el) { if (el) el.disabled = true; if (await draftHold()) return go("thanhtoan"); render(); },
   "back-seats"() { draftUnhold(); save(); go("ghe"); },
+  "group-leader"() { const d = S.draft; if (!d) return;
+    // tài khoản đã liên kết VNeID → người phụ trách là chính chủ, chỉ cần quét khuôn mặt; chưa liên kết → khai hồ sơ căn cước
+    const ck = Auth.user?.citizenKey || (S.user.linked && S.user.key) || null;
+    const preset = ck ? { key: ck, name: S.user.name || Auth.user?.name, dob: S.user.dob || Auth.user?.dob, note: "" } : undefined;
+    verifyFace({ who: "teacher", title: "Xác thực người phụ trách đoàn", preset, onDone(id, info = {}) {
+      if (S.draft !== d) return;
+      d.leader = { name: id.name, dob: id.dob, key: id.key, at: Date.now(), method: info.method || "" }; d.groupCommit = false;
+      Object.assign(S.teacher, { linked: true, name: id.name, dob: id.dob, key: id.key });
+      log("vneid", `Người phụ trách vé đoàn ${d.id}: ${id.name} xác thực VNeID + FaceID`); save(); } }); },
+  "group-commit"() { const d = S.draft; if (!d || !d.leader) return toast("Xác thực người phụ trách trước"); d.groupCommit = !d.groupCommit; save(); render(); },
   "pay-method"(el) { S.view.payMethod = el.dataset.v; render(); },
   async "pay-ok"(el) {
     const d = S.draft; if (!Auth.user) return toast("Xác nhận email trước khi thanh toán");
@@ -800,15 +809,26 @@ const A = {
     const sh = show(d.showId), f = film(sh.filmId);
     // vé phim giới hạn tuổi dùng tuổi đã xác thực của tài khoản → chủ tài khoản xác nhận bằng Face ID/vân tay
     // vé cho bạn đi cùng dùng tuổi đã xác thực của chính bạn đó → không cần chủ tài khoản xác nhận sinh trắc
-    const selfAge = RATINGS[f.rating] > 0 && d.assign.some(a => a.viewer.kind !== "other" && a.viewer.kind !== "friend" && S.user.linked);
-    let pkFallback = false;
-    if (selfAge) { const r = await requirePasskey(`Mua vé phim ${f.rating} bằng tuổi đã xác thực`); if (r === "cancel") return; if (r === "fallback") pkFallback = true; }
-    else if (S.user.confirmEvery && S.user.passkey) { const r = await Passkey.verify(S.user.passkey); log("passkey", `Xác nhận đặt vé đơn ${d.id}: ${r.ok ? "đạt" : r.message}`, r.ok); if (!r.ok) return toast(r.message, "bad"); }
-    const chk = checkOrder(sh, d.assign); let pts = 0;
-    chk.res.forEach((r, i) => log("age", `Đơn ${d.id} ghế ${d.seats[i]} – ${f.rating} – ${r.name}: ${r.block ? r.reason : r.needDoc || (pkFallback && r.verified) ? "cần kiểm tra giấy tờ" : "đạt"}`, !r.block));
-    const tks = d.seats.map((sid, i) => { const r = chk.res[i], aud = audience(r.verified || r.level === "Cam kết" ? r.age : null), price = seatPrice(sh, sid, aud.key); pts += Math.round(price * 0.05 / 1000);
-      const nd = r.needDoc || (pkFallback && r.verified && RATINGS[f.rating] > 0);
-      return { code: rid("V"), orderId: d.id, owner: "user", ownerUser: Auth.user.username, viewerUser: r.user || null, showId: d.showId, seat: sid, viewerName: r.name, aud: aud.label, verified: r.verified, needDoc: nd, reason: pkFallback && r.verified && !r.needDoc ? "Thiết bị không xác nhận chính chủ bằng sinh trắc – kiểm tra giấy tờ tại cửa" : r.reason, price, status: "valid", channel: "Online" }; });
+    // vé đoàn: một người phụ trách đã xác thực VNeID + FaceID và xác nhận độ tuổi theo nhãn phim thay cho khai báo từng ghế
+    const grp = isGroupOrder(d) ? groupCheck(d, sh) : null; let pts = 0, tks;
+    if (grp) {
+      if (!grp.ok) return toast(grp.err, "bad");
+      const L = d.leader, n = d.seats.length;
+      log("age", `Vé đoàn đơn ${d.id} – ${n} ghế – phim ${f.rating} – người phụ trách ${L.name} (${grp.age} tuổi, VNeID + FaceID): ${grp.kind === "age" ? `cam kết mọi thành viên đủ ${grp.min} tuổi` : "giáo viên xác nhận đi cùng và chịu trách nhiệm cho đoàn"}`);
+      tks = d.seats.map((sid, i) => { const price = seatPrice(sh, sid); pts += Math.round(price * 0.05 / 1000);
+        return { code: rid("V"), orderId: d.id, owner: "user", ownerUser: Auth.user.username, viewerUser: null, showId: d.showId, seat: sid, viewerName: `Đoàn ${L.name} · ${i + 1}/${n}`, aud: "Vé đoàn", verified: false, needDoc: grp.min > 0,
+          reason: grp.min > 0 ? `Vé đoàn – ${L.name} cam kết mọi thành viên đủ ${grp.min} tuổi; kiểm tra giấy tờ ngẫu nhiên tại cửa` : `Vé đoàn – giáo viên ${L.name} đi cùng, chịu trách nhiệm cho đoàn`, price, status: "valid", channel: "Online" }; });
+    } else {
+      const selfAge = RATINGS[f.rating] > 0 && d.assign.some(a => a.viewer.kind !== "other" && a.viewer.kind !== "friend" && S.user.linked);
+      let pkFallback = false;
+      if (selfAge) { const r = await requirePasskey(`Mua vé phim ${f.rating} bằng tuổi đã xác thực`); if (r === "cancel") return; if (r === "fallback") pkFallback = true; }
+      else if (S.user.confirmEvery && S.user.passkey) { const r = await Passkey.verify(S.user.passkey); log("passkey", `Xác nhận đặt vé đơn ${d.id}: ${r.ok ? "đạt" : r.message}`, r.ok); if (!r.ok) return toast(r.message, "bad"); }
+      const chk = checkOrder(sh, d.assign);
+      chk.res.forEach((r, i) => log("age", `Đơn ${d.id} ghế ${d.seats[i]} – ${f.rating} – ${r.name}: ${r.block ? r.reason : r.needDoc || (pkFallback && r.verified) ? "cần kiểm tra giấy tờ" : "đạt"}`, !r.block));
+      tks = d.seats.map((sid, i) => { const r = chk.res[i], aud = audience(r.verified || r.level === "Cam kết" ? r.age : null), price = seatPrice(sh, sid, aud.key); pts += Math.round(price * 0.05 / 1000);
+        const nd = r.needDoc || (pkFallback && r.verified && RATINGS[f.rating] > 0);
+        return { code: rid("V"), orderId: d.id, owner: "user", ownerUser: Auth.user.username, viewerUser: r.user || null, showId: d.showId, seat: sid, viewerName: r.name, aud: aud.label, verified: r.verified, needDoc: nd, reason: pkFallback && r.verified && !r.needDoc ? "Thiết bị không xác nhận chính chủ bằng sinh trắc – kiểm tra giấy tờ tại cửa" : r.reason, price, status: "valid", channel: "Online" }; });
+    }
     el.disabled = true;
     const args = { p_show: d.showId, p_hold: d.id, p_tickets: tks.map(t => ({ code: t.code, order_id: t.orderId, device_id: Remote.DEVICE, seat: t.seat, viewer_name: t.viewerName, viewer_user: t.viewerUser, aud: t.aud, verified: t.verified, need_doc: t.needDoc, reason: t.reason, price: t.price, channel: t.channel })) };
     if (Remote.v5) { args.p_voucher = d.voucher ? d.voucher.code : null; args.p_points = d.points || 0; }
@@ -886,8 +906,8 @@ const A = {
   /* quầy */
   async "pos-seat"(el) { const p = S.view.pos, list = el.dataset.group ? el.dataset.group.split(",") : [el.dataset.seat], hold = "POS-" + Remote.DEVICE;
     if (list.some(sid => p.seats.includes(sid))) { list.forEach(sid => { const i = p.seats.indexOf(sid); if (i >= 0) p.seats.splice(i, 1); delete S.seats[p.showId][sid]; }); posRelease(p.showId, list); }
-    else { if (list.some(sid => seatState(p.showId, sid))) return; let until = new Date(Date.now() + 600000).toISOString(); const got = [];
-      const rl = await seatLock("hold", p.showId, list, hold, 600000);   // Redis lock: cả nhóm ghế hoặc không ghế nào
+    else { if (list.some(sid => seatState(p.showId, sid))) return; const holdMs = holdMinFor(p.showId) * 60000; let until = new Date(Date.now() + holdMs).toISOString(); const got = [];
+      const rl = await seatLock("hold", p.showId, list, hold, holdMs);   // Redis lock: cả nhóm ghế hoặc không ghế nào
       if (rl) { if (!rl.ok) { toast("Ghế vừa có người khác giữ"); return render(); } }
       else for (const sid of list) { const ok = await call("hold_seat", { p_show: p.showId, p_seat: sid, p_hold: hold, p_until: until }); if (!ok) { got.forEach(g => call("release_seat", { p_show: p.showId, p_seat: g, p_hold: hold })); if (ok === false) toast("Ghế vừa có người khác giữ"); return render(); } got.push(sid); }
       list.forEach(sid => { p.seats.push(sid); S.seats[p.showId][sid] = { st: "held", by: hold, until }; }); }
@@ -1134,12 +1154,16 @@ function holdSheet(id) {
     ${field("Giữ ghế cho khách trong", `<span class="flex items-center gap-2"><span class="w-24">${input("hold-min-cfg", cur, `type="number" inputmode="numeric" min="1" max="${HOLD_MAX_MIN}" step="1"`)}</span><span class="text-sm text-muted">phút</span></span>`, `Từ 1 đến ${HOLD_MAX_MIN} phút, tính từ ghế đầu tiên khách bấm. Hết giờ chưa thanh toán thì ghế tự nhả.`)}
     <div class="flex flex-wrap items-center gap-2"><button type="button" class="${B.primary} min-h-11 md:min-h-10" data-act="save">${ic("save")}Lưu</button>${own ? `<button type="button" class="${B.ghost} ml-auto" data-act="reset">Dùng mặc định chuỗi (${HOLD_CFG.chain} phút)</button>` : ""}</div>`;
   adminSheet(html, {
-    save(b, sh) {
+    async save(b, sh) {
       const m = Number(v("hold-min-cfg"));
       if (!Number.isInteger(m) || m < 1 || m > HOLD_MAX_MIN) return toast(`Nhập số phút từ 1 đến ${HOLD_MAX_MIN}`, "bad");
-      if (chain) HOLD_CFG.chain = m; else HOLD_CFG.byCinema[id] = m;
-      holdSave(); log("admin", `Giữ ghế ${chain ? "mặc định chuỗi" : c.name}: ${m} phút`); sh.close(); render(); toast(`Đã lưu: giữ ghế ${m} phút${chain ? " cho toàn chuỗi" : " ở " + c.name}`); },
-    reset(b, sh) { delete HOLD_CFG.byCinema[id]; holdSave(); log("admin", `${c.name}: giữ ghế theo mặc định chuỗi`); sh.close(); render(); toast(`${c.name} dùng lại mặc định ${HOLD_CFG.chain} phút`); },
+      if (HOLD_SERVER && Auth.token) { try { await Remote.rpc("save_hold_min_s", { p_token: Auth.token, p_cinema: chain ? null : id, p_min: m }); await Remote.reloadCatalog(); } catch (e) { return toast(Auth.message(e), "bad"); } }
+      else { if (chain) HOLD_CFG.chain = m; else HOLD_CFG.byCinema[id] = m; holdSave(); }
+      log("admin", `Giữ ghế ${chain ? "mặc định chuỗi" : c.name}: ${m} phút`); sh.close(); render(); toast(`Đã lưu: giữ ghế ${m} phút${chain ? " cho toàn chuỗi" : " ở " + c.name}`); },
+    async reset(b, sh) {
+      if (HOLD_SERVER && Auth.token) { try { await Remote.rpc("save_hold_min_s", { p_token: Auth.token, p_cinema: id, p_min: null }); await Remote.reloadCatalog(); } catch (e) { return toast(Auth.message(e), "bad"); } }
+      else { delete HOLD_CFG.byCinema[id]; holdSave(); }
+      log("admin", `${c.name}: giữ ghế theo mặc định chuỗi`); sh.close(); render(); toast(`${c.name} dùng lại mặc định ${HOLD_CFG.chain} phút`); },
   }, { label: "Thời gian giữ ghế" });
 }
 function cinemaSheet(c) {

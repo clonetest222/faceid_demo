@@ -4,12 +4,13 @@
 "use strict";
 const Remote = (() => {
   const cfg = window.CINEVIN_CONFIG || {};
-  let sb = null, online = false, status = "offline", listeners = [], v2 = false, v4 = null, v5 = null, v6 = null, v8 = null, v11 = false, v15 = false, v21 = null, catTimer = null;
+  let sb = null, online = false, status = "offline", listeners = [], v2 = false, v4 = null, v5 = null, v6 = null, v8 = null, v11 = false, v15 = false, v21 = null, v23 = false, catTimer = null;
   /** Danh mục rạp/phòng (006) và phim/phân phối (008) từ máy chủ → thay dữ liệu mẫu trong app */
   async function reloadCatalog() {
     if (!sb || !v6) return;
-    const [c, r] = await Promise.all([sb.from("cinemas").select("*").order("id"), sb.from("rooms").select("*").order("id")]);
-    const cat = { cinemas: c.error ? null : c.data, rooms: r.error ? null : r.data };
+    const [c, r, st] = await Promise.all([sb.from("cinemas").select("*").order("id"), sb.from("rooms").select("*").order("id"), sb.from("app_settings").select("*")]);
+    const cat = { cinemas: c.error ? null : c.data, rooms: r.error ? null : r.data, settings: st.error ? null : st.data };
+    v23 = !st.error;
     if (v8) { const [f, cf, st] = await Promise.all([sb.from("films").select("*").order("created_at"), sb.from("cinema_films").select("*"), sb.from("seat_types").select("*")]); cat.films = f.error ? null : f.data; cat.cinemaFilms = cf.error ? null : cf.data; v11 = !st.error; cat.seatTypes = st.error ? null : st.data; const pt = await sb.from("price_tiers").select("*"); cat.priceTiers = pt.error ? null : pt.data; v15 = !pt.error; }
     applyCatalog(cat);
   }
@@ -78,7 +79,7 @@ const Remote = (() => {
     const ch = sb.channel("cinevin-db");
     on("shows", p => { if (p.eventType === "DELETE") { S.shows = S.shows.filter(s => s.id !== p.old.id); return; } const s = mapShow(p.new), i = S.shows.findIndex(x => x.id === s.id); i >= 0 ? S.shows[i] = s : S.shows.push(s); S.seats[s.id] ||= {}; });
     // chỉ đăng ký bảng đã có trên máy chủ: kênh realtime có bảng không tồn tại sẽ lỗi cả kênh (mất cả seat_locks)
-    for (const t of [...(v6 ? ["cinemas"] : []), ...(v8 ? ["rooms", "films", "cinema_films"] : []), ...(v11 ? ["seat_types"] : []), ...(v15 ? ["price_tiers"] : [])]) on(t, () => { clearTimeout(catTimer); catTimer = setTimeout(() => reloadCatalog().then(() => onChange(t)).catch(() => {}), 400); });
+    for (const t of [...(v6 ? ["cinemas"] : []), ...(v8 ? ["rooms", "films", "cinema_films"] : []), ...(v11 ? ["seat_types"] : []), ...(v15 ? ["price_tiers"] : []), ...(v23 ? ["app_settings"] : [])]) on(t, () => { clearTimeout(catTimer); catTimer = setTimeout(() => reloadCatalog().then(() => onChange(t)).catch(() => {}), 400); });
     on("seat_locks", p => {
       if (p.eventType === "DELETE") {
         // sau 019 khoá chính là id số: sự kiện DELETE có thể chỉ mang id (khi bảng chưa đặt replica identity full) → tìm theo id

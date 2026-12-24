@@ -178,7 +178,8 @@ const cities = () => [...new Set(CINEMAS.filter(c => c.active !== false).map(c =
 const DIST = new Set();   // cặp "rạp|phim" đã bị bỏ phân phối
 const SEED_ORDER = CINEMAS.map(c => c.id);   // giữ thứ tự hiển thị như dữ liệu mẫu (rạp nhà trước), rạp mới thêm xếp sau theo mã
 const seedRank = id => { const i = SEED_ORDER.indexOf(id); return i < 0 ? 1000 + Number(id) : i; };
-function applyCatalog({ cinemas, rooms, films, cinemaFilms, seatTypes, priceTiers } = {}) {
+function applyCatalog({ cinemas, rooms, films, cinemaFilms, seatTypes, priceTiers, settings } = {}) {
+  applyHoldCfg(cinemas, settings);
   if (cinemas && cinemas.length) { CINEMAS.length = 0; [...cinemas].sort((a, b) => seedRank(a.id) - seedRank(b.id)).forEach(c => CINEMAS.push({ id: c.id, name: c.name, city: c.city, district: c.district || "", address: c.address || "", hotline: c.hotline || "", tier: c.tier || "B", prices: c.prices && c.prices.weekday ? c.prices : null, active: c.active !== false })); }
   if (rooms && rooms.length) { ROOMS.length = 0; rooms.forEach(r => ROOMS.push({ id: r.id, cinemaId: r.cinema_id, name: r.name, kind: r.kind || "2D", rows: r.rows, cols: r.cols, vip: r.vip || [], vipSeats: r.vip_seats || [], couple: r.couple || [], blocked: r.blocked || [], seatMap: r.seat_map || {}, active: r.active !== false, note: r.note || "", layout: r.layout !== undefined ? r.layout : ((ROOMS_LOCAL_LAYOUT[r.id]) || null) })); S.rooms = ROOMS; }
   if (films && films.length) { FILMS.length = 0; films.forEach(f => { FILMS.push({ id: f.id, title: f.title, rating: f.rating, dur: f.dur, genre: f.genre || "", img: localImg(f.img) || null, active: f.active !== false, release: null });
@@ -392,10 +393,10 @@ async function seatLock(action, showId, seats, hold, ttlMs) {
 }
 /** Nhả ghế đơn nháp trên máy chủ: qua seat-lock (Redis + DB) nếu có, không thì release_hold */
 async function draftRelease(d) { if (!ON()) return; if (!(await seatLock("release", d.showId, d.seats.slice(), d.id))) Remote.rpc("release_hold", { p_hold: d.id }).catch(() => {}); }
-/* Khoá ngay lúc bấm ghế (khi có seat-lock): ghế rung ít nhất 0,2 giây trong lúc Redis quyết định ai được ghế.
-   Rung xong: thắng → ghế đỏ (đã giữ thật, 2 phút hoặc số phút khách tự gõ; bấm Tiếp tục thanh toán gia hạn lên số phút đó, mặc định 5); thua → ghế xám ⌛ "người khác đang giữ".
-   Hai người bấm cùng 1 ms thì cả hai cùng thấy rung như nhau, không ai thấy đỏ trước khi Redis xác nhận. */
-const SEAT_PENDING = new Set(), PICK_SHAKE_MS = 200;
+/* Khoá ngay lúc bấm ghế (khi có seat-lock): ghế hiện viền gạch (không rung) trong lúc Redis quyết định ai được ghế.
+   Có kết quả: thắng → ghế đỏ (đã giữ thật theo số phút quản lý đặt cho rạp); thua → ghế xám ⌛ "người khác đang giữ".
+   Hai người bấm cùng 1 ms thì cả hai cùng thấy viền chờ như nhau, không ai thấy đỏ trước khi Redis xác nhận. */
+const SEAT_PENDING = new Set();
 async function seatPick(d, list) {
   const showId = d.showId;
   if (list.some(sid => d.seats.includes(sid))) {   // bỏ chọn → nhả khoá ngay cho người khác
@@ -409,9 +410,9 @@ async function seatPick(d, list) {
   list.forEach(sid => SEAT_PENDING.add(sid)); render();
   // giữ đúng số phút quản lý đặt cho rạp, tính từ ghế đầu tiên; ghế chọn thêm giữ chung hạn đó (một lần gọi, cả nhóm hoặc không ghế nào)
   const min = holdMinFor(showId), deadline = d.until && new Date(d.until) > new Date() ? new Date(d.until).getTime() : Date.now() + min * 60000;
-  const ttl = Math.max(30000, deadline - Date.now()), lockSeats = [...d.seats, ...list];
+  const ttl = Math.max(30000, deadline - Date.now()), lockSeats = list;   // ghế đã giữ trước đó có khoá tới cùng hạn → chỉ khoá ghế mới bấm
   const until = new Date(Date.now() + ttl).toISOString();   // theo đồng hồ máy khách, không dùng r.until (máy chủ lệch giờ)
-  const [r] = await Promise.all([seatLock("hold", showId, lockSeats, d.id, ttl), new Promise(res => setTimeout(res, PICK_SHAKE_MS))]);
+  const r = await seatLock("hold", showId, lockSeats, d.id, ttl);
   list.forEach(sid => SEAT_PENDING.delete(sid));
   if (S.draft !== d) { if (r && r.ok) seatLock("release", showId, list, d.id); return render(); }   // đơn bị huỷ trong lúc chờ
   if (!r) { SEAT_LOCK_FALLBACK(d, list); return; }   // seat-lock không dùng được → chọn như cũ (giữ ở bước thanh toán)
@@ -426,21 +427,21 @@ async function seatPick(d, list) {
   }
   render();
 }
-/* Quá 8 ghế (S.params.maxTickets) → hỏi khách có chuyển đơn thành vé đoàn không. Vé đoàn tối đa GROUP_MAX ghế
-   (một lần khoá Redis / một link payOS nhận tối đa 20 ghế). Trả true = được chọn thêm. */
-const GROUP_MAX = 20;
+/* Quá 8 ghế (S.params.maxTickets) → hỏi khách có chuyển đơn thành vé đoàn không (vé đoàn không giới hạn số ghế).
+   Vé đoàn cần một người lớn đứng ra chịu trách nhiệm: xác thực VNeID + FaceID (mô phỏng) và xác nhận độ tuổi theo nhãn phim ở bước thanh toán. */
+const isGroupOrder = d => !!d && d.seats.length > S.params.maxTickets;
 async function groupOk(d, add) {
   const n = d.seats.length + add, max = S.params.maxTickets;
-  if (n <= max) return true;
-  if (n > GROUP_MAX) { toast(`Vé đoàn tối đa ${GROUP_MAX} ghế mỗi đơn`); return false; }
-  if (d.group) return true;
+  if (n <= max || d.group) return true;
+  const f = film(show(d.showId).filmId), min = RATINGS[f.rating];
   const ok = await new Promise(res => {
     let done = false;
     const fin = v => { if (done) return; done = true; sh.close(); res(v); };
     const sh = openSheet(`${sheetHead("Đơn của bạn sẽ thành vé đoàn", `Bạn đang chọn ${n} ghế – đơn lẻ tối đa ${max} vé.`)}
       <ul class="grid gap-2 text-pretty text-sm">
-        <li class="flex gap-2">${ic("users", "mt-0.5 size-4 shrink-0 text-muted")}Cả nhóm đặt chung một đơn, thanh toán một lần, tối đa ${GROUP_MAX} ghế.</li>
-        <li class="flex gap-2">${ic("ticket", "mt-0.5 size-4 shrink-0 text-muted")}Mỗi ghế vẫn có vé riêng, khai báo người xem từng ghế ở bước thanh toán.</li>
+        <li class="flex gap-2">${ic("users", "mt-0.5 size-4 shrink-0 text-muted")}Cả đoàn đặt chung một đơn, thanh toán một lần, không giới hạn số ghế.</li>
+        <li class="flex gap-2">${ic("scan-face", "mt-0.5 size-4 shrink-0 text-muted")}Cần một người lớn đứng ra chịu trách nhiệm: xác thực VNeID + FaceID ở bước thanh toán.</li>
+        <li class="flex gap-2">${ic("shield-check", "mt-0.5 size-4 shrink-0 text-muted")}${min > 0 ? `Phim ${f.rating}: người phụ trách xác nhận mọi thành viên đủ ${min} tuổi trở lên.` : `Phim ${f.rating}: giáo viên / người giám hộ xác nhận đi cùng các em dưới 13 tuổi.`}</li>
         <li class="flex gap-2">${ic("undo-2", "mt-0.5 size-4 shrink-0 text-muted")}Bỏ bớt còn ${max} ghế thì đơn trở lại vé thường.</li>
       </ul>
       <div class="grid grid-cols-2 gap-2"><button type="button" class="${B.outline} min-h-11 md:min-h-10" data-m="no">Huỷ bỏ</button><button type="button" class="${B.primary} min-h-11 md:min-h-10" data-m="ok">Xác nhận vé đoàn</button></div>`,
@@ -449,6 +450,16 @@ async function groupOk(d, add) {
   });
   if (ok) { d.group = true; save(); toast(`Đơn ${n} ghế đã chuyển thành vé đoàn`); }
   return ok;
+}
+/** Điều kiện bán vé đoàn: người phụ trách đã xác thực VNeID + FaceID, đủ 18 tuổi tại ngày chiếu, đã xác nhận theo nhãn phim */
+function groupCheck(d, sh) {
+  const f = film(sh.filmId), min = RATINGS[f.rating], L = d.leader, age = L ? ageAt(L.dob, sh.start) : null;
+  const kind = min > 0 ? "age" : "teacher";   // T13/T16/T18: cam kết đủ tuổi · P/K: xác nhận dành cho giáo viên
+  let err = "";
+  if (!L) err = "Người phụ trách đoàn chưa xác thực VNeID + FaceID";
+  else if (age < 18) err = `Người phụ trách phải đủ 18 tuổi (${esc(L.name)} ${age} tuổi tại ngày chiếu)`;
+  else if (!d.groupCommit) err = kind === "age" ? `Chưa xác nhận mọi thành viên đủ ${min} tuổi` : "Giáo viên chưa xác nhận đi cùng đoàn";
+  return { ok: !err, err, min, kind, age, rating: f.rating };
 }
 let SEAT_WARM = 0;   // mở sơ đồ ghế → gọi "ping" để hàm seat-lock nóng sẵn (lần đầu khởi động mất ~2 giây), tối đa 1 lần/phút
 function seatLockWarm() { if (!SEAT_LOCK || !ON() || Date.now() - SEAT_WARM < 60000) return; SEAT_WARM = Date.now(); Remote.seatLock({ action: "ping" }).catch(() => {}); }
@@ -459,6 +470,14 @@ const HOLD_MAX_MIN = 15, HOLD_KEY = "cinevin-hold-v1";
 const HOLD_CFG = (() => { try { const o = JSON.parse(localStorage.getItem(HOLD_KEY)); if (o && typeof o === "object") return { chain: o.chain || 5, byCinema: o.byCinema || {} }; } catch (e) {} return { chain: 5, byCinema: {} }; })();
 const holdSave = () => { try { localStorage.setItem(HOLD_KEY, JSON.stringify(HOLD_CFG)); } catch (e) {} };
 window.addEventListener("storage", e => { if (e.key === HOLD_KEY && e.newValue) try { Object.assign(HOLD_CFG, JSON.parse(e.newValue)); } catch (x) {} });   // tab quản lý sửa → tab khách nhận ngay
+let HOLD_SERVER = false;   // máy chủ đã chạy migration 023: số phút lấy từ cinemas.hold_min + app_settings, sửa qua save_hold_min_s
+/** Nhận số phút giữ ghế từ máy chủ (gọi trong applyCatalog) */
+function applyHoldCfg(cinemas, settings) {
+  if (!cinemas || !cinemas.length || !("hold_min" in cinemas[0])) return;
+  HOLD_SERVER = true; HOLD_CFG.byCinema = {};
+  cinemas.forEach(c => { if (c.hold_min) HOLD_CFG.byCinema[c.id] = c.hold_min; });
+  const s = (settings || []).find(x => x.key === "hold_min"); if (s && Number(s.value) >= 1) HOLD_CFG.chain = Number(s.value);
+}
 const holdMinCinema = cid => HOLD_CFG.byCinema[cid] || HOLD_CFG.chain || 5;
 const holdMinFor = showId => { const sh = show(showId); return holdMinCinema(sh ? cinemaOf(sh).id : null); };
 /** Quầy POS nhả ghế đang giữ (mã giữ "POS-" + máy) */

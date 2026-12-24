@@ -75,7 +75,7 @@ Deno.serve(async (req) => {
       const { hold, show, amount, rpc, args, return_url, cancel_url } = body;
       const amt = Math.round(Number(amount));
       if (!ID.test(String(hold || "")) || !ID.test(String(show || "")) || !RPCS.has(rpc) || !args || args.p_hold !== hold || args.p_show !== show
-          || !Array.isArray(args.p_tickets) || !args.p_tickets.length || args.p_tickets.length > 20 || !(amt >= 2000) || !okUrl(return_url) || !okUrl(cancel_url))
+          || !Array.isArray(args.p_tickets) || !args.p_tickets.length || args.p_tickets.length > 500 || !(amt >= 2000) || !okUrl(return_url) || !okUrl(cancel_url))
         return json({ error: "bad_request" }, 400);
       // số tiền: không vượt giá vé; không mã giảm / không điểm thì phải đúng bằng giá vé
       const gross = args.p_tickets.reduce((s: number, t: { price?: number }) => s + Math.max(0, Number(t.price) || 0), 0);
@@ -93,7 +93,7 @@ Deno.serve(async (req) => {
       const sign = await hmac(`amount=${amt}&cancelUrl=${cancel_url}&description=${description}&orderCode=${orderCode}&returnUrl=${return_url}`);
       const expiredAt = Math.floor((until - 30_000) / 1000);   // link hết hạn trước ghế 30 s – không nhận tiền khi ghế đã nhả
       const r = await payos("", { method: "POST", body: JSON.stringify({ orderCode, amount: amt, description, cancelUrl: cancel_url, returnUrl: return_url, expiredAt, signature: sign,
-        items: seats.map((s: string) => ({ name: `Ve ${show} ${s}`, quantity: 1, price: Math.round(amt / seats.length) })) }) });
+        items: [{ name: `Ve xem phim ${show}`, quantity: seats.length, price: Math.round(amt / seats.length) }] }) });   // vé đoàn nhiều ghế → một dòng
       if (r.code !== "00" || !r.data) return json({ error: "payos_" + (r.code || "error"), desc: r.desc }, 502);
       const ttl = Math.ceil((until - Date.now()) / 1000) + 3600;   // giữ thêm 1 giờ để webhook muộn vẫn ghi nhận được
       await redis(["SET", pkey(orderCode), JSON.stringify({ hold, show, amount: amt, rpc, args }), "EX", ttl]);
