@@ -393,26 +393,32 @@ async function seatLock(action, showId, seats, hold, ttlMs) {
 /** Nhả ghế đơn nháp trên máy chủ: qua seat-lock (Redis + DB) nếu có, không thì release_hold */
 async function draftRelease(d) { if (!ON()) return; if (!(await seatLock("release", d.showId, d.seats.slice(), d.id))) Remote.rpc("release_hold", { p_hold: d.id }).catch(() => {}); }
 /* Khoá ngay lúc bấm ghế (khi có seat-lock): ghế rung ít nhất 0,2 giây trong lúc Redis quyết định ai được ghế.
-   Rung xong: thắng → ghế đỏ (đã giữ thật, 2 phút; bấm Tiếp tục thanh toán gia hạn lên 5 phút); thua → ghế xám ⌛ "người khác đang giữ".
+   Rung xong: thắng → ghế đỏ (đã giữ thật, 2 phút hoặc số phút khách tự gõ; bấm Tiếp tục thanh toán gia hạn lên số phút đó, mặc định 5); thua → ghế xám ⌛ "người khác đang giữ".
    Hai người bấm cùng 1 ms thì cả hai cùng thấy rung như nhau, không ai thấy đỏ trước khi Redis xác nhận. */
-const SEAT_PENDING = new Set(), PICK_SHAKE_MS = 200, PICK_HOLD_MS = 120000;
+const SEAT_PENDING = new Set(), PICK_SHAKE_MS = 200;
 async function seatPick(d, list) {
   const showId = d.showId;
   if (list.some(sid => d.seats.includes(sid))) {   // bỏ chọn → nhả khoá ngay cho người khác
     d.seats = d.seats.filter(sid => !list.includes(sid)); list.forEach(sid => { const s = S.seats[showId]?.[sid]; if (s && s.by === d.id) delete S.seats[showId][sid]; });
-    d.until = null; d.assign = null; save(); render(); seatLock("release", showId, list, d.id); return;
+    if (!d.seats.length) { d.until = null; d.holdFrom = null; }   // còn ghế → giữ tiếp tới hạn cũ
+    if (d.seats.length <= S.params.maxTickets) d.group = false;   // bỏ bớt về 8 ghế → lại là vé thường
+    d.assign = null; save(); render(); seatLock("release", showId, list, d.id); return;
   }
-  if (d.seats.length + list.length > S.params.maxTickets) return toast(`Tối đa ${S.params.maxTickets} vé mỗi đơn`);
+  if (!(await groupOk(d, list.length)) || S.draft !== d) return;
   if (list.some(sid => seatState(showId, sid))) return toast("Ghế vừa có người giữ");
   list.forEach(sid => SEAT_PENDING.add(sid)); render();
-  const until = new Date(Date.now() + PICK_HOLD_MS).toISOString();   // theo đồng hồ máy khách, không dùng r.until (máy chủ lệch giờ)
-  const [r] = await Promise.all([seatLock("hold", showId, list, d.id, PICK_HOLD_MS), new Promise(res => setTimeout(res, PICK_SHAKE_MS))]);
+  // giữ đúng số phút quản lý đặt cho rạp, tính từ ghế đầu tiên; ghế chọn thêm giữ chung hạn đó (một lần gọi, cả nhóm hoặc không ghế nào)
+  const min = holdMinFor(showId), deadline = d.until && new Date(d.until) > new Date() ? new Date(d.until).getTime() : Date.now() + min * 60000;
+  const ttl = Math.max(30000, deadline - Date.now()), lockSeats = [...d.seats, ...list];
+  const until = new Date(Date.now() + ttl).toISOString();   // theo đồng hồ máy khách, không dùng r.until (máy chủ lệch giờ)
+  const [r] = await Promise.all([seatLock("hold", showId, lockSeats, d.id, ttl), new Promise(res => setTimeout(res, PICK_SHAKE_MS))]);
   list.forEach(sid => SEAT_PENDING.delete(sid));
   if (S.draft !== d) { if (r && r.ok) seatLock("release", showId, list, d.id); return render(); }   // đơn bị huỷ trong lúc chờ
   if (!r) { SEAT_LOCK_FALLBACK(d, list); return; }   // seat-lock không dùng được → chọn như cũ (giữ ở bước thanh toán)
   const ss = (S.seats[showId] ||= {});
   if (r.ok) {
-    list.forEach(sid => ss[sid] = { st: "held", by: d.id, until }); d.seats.push(...list); d.soft = true; d.until = null; d.assign = null; save();
+    lockSeats.forEach(sid => ss[sid] = { st: "held", by: d.id, until }); d.seats.push(...list); d.soft = true; d.holdFrom ||= Date.now();
+    d.until = until; d.holdMin = min; d.assign = null; save();
     if (list.length > 1) toast(`${seatType(seatKind(room(show(showId).roomId), list[0])).name}: đã giữ ${list.length} ghế ${list.join(", ")}`);
   } else {
     list.forEach(sid => { if (!ss[sid]) ss[sid] = { st: "held", by: "?", until }; });   // realtime sẽ cập nhật đúng người giữ
@@ -420,22 +426,41 @@ async function seatPick(d, list) {
   }
   render();
 }
+/* Quá 8 ghế (S.params.maxTickets) → hỏi khách có chuyển đơn thành vé đoàn không. Vé đoàn tối đa GROUP_MAX ghế
+   (một lần khoá Redis / một link payOS nhận tối đa 20 ghế). Trả true = được chọn thêm. */
+const GROUP_MAX = 20;
+async function groupOk(d, add) {
+  const n = d.seats.length + add, max = S.params.maxTickets;
+  if (n <= max) return true;
+  if (n > GROUP_MAX) { toast(`Vé đoàn tối đa ${GROUP_MAX} ghế mỗi đơn`); return false; }
+  if (d.group) return true;
+  const ok = await new Promise(res => {
+    let done = false;
+    const fin = v => { if (done) return; done = true; sh.close(); res(v); };
+    const sh = openSheet(`${sheetHead("Đơn của bạn sẽ thành vé đoàn", `Bạn đang chọn ${n} ghế – đơn lẻ tối đa ${max} vé.`)}
+      <ul class="grid gap-2 text-pretty text-sm">
+        <li class="flex gap-2">${ic("users", "mt-0.5 size-4 shrink-0 text-muted")}Cả nhóm đặt chung một đơn, thanh toán một lần, tối đa ${GROUP_MAX} ghế.</li>
+        <li class="flex gap-2">${ic("ticket", "mt-0.5 size-4 shrink-0 text-muted")}Mỗi ghế vẫn có vé riêng, khai báo người xem từng ghế ở bước thanh toán.</li>
+        <li class="flex gap-2">${ic("undo-2", "mt-0.5 size-4 shrink-0 text-muted")}Bỏ bớt còn ${max} ghế thì đơn trở lại vé thường.</li>
+      </ul>
+      <div class="grid grid-cols-2 gap-2"><button type="button" class="${B.outline} min-h-11 md:min-h-10" data-m="no">Huỷ bỏ</button><button type="button" class="${B.primary} min-h-11 md:min-h-10" data-m="ok">Xác nhận vé đoàn</button></div>`,
+      { label: "Chuyển thành vé đoàn", onClose: () => { if (!done) { done = true; res(false); } } });
+    sh.el.onclick = e => { if (e.target.closest('[data-m="ok"]')) fin(true); else if (e.target.closest('[data-m="no"],[data-m="close"]')) fin(false); };
+  });
+  if (ok) { d.group = true; save(); toast(`Đơn ${n} ghế đã chuyển thành vé đoàn`); }
+  return ok;
+}
 let SEAT_WARM = 0;   // mở sơ đồ ghế → gọi "ping" để hàm seat-lock nóng sẵn (lần đầu khởi động mất ~2 giây), tối đa 1 lần/phút
 function seatLockWarm() { if (!SEAT_LOCK || !ON() || Date.now() - SEAT_WARM < 60000) return; SEAT_WARM = Date.now(); Remote.seatLock({ action: "ping" }).catch(() => {}); }
 function SEAT_LOCK_FALLBACK(d, list) { if (list.some(sid => seatState(d.showId, sid))) { toast("Ghế vừa có người giữ"); return render(); } d.seats.push(...list); d.assign = null; save(); render(); }
-/* Khách tự chọn thời gian giữ ghế ở trang thanh toán (5 / 10 / 15 phút), tính từ lúc vào thanh toán – đổi qua lại không kéo dài mãi được.
-   Gia hạn hay rút ngắn đều qua seat-lock: Redis đặt lại hạn khoá (cùng mã đơn), Postgres cập nhật hạn giữ. */
-const HOLD_CHOICES = [5, 10, 15];
-async function holdFor(min) {
-  const d = S.draft; if (!d || !d.until || !d.seats.length || !HOLD_CHOICES.includes(min)) return;
-  const ms = (d.holdStart || Date.now()) + min * 60000 - Date.now();
-  if (ms < 30000) return toast(`Đã giữ ghế quá ${min} phút – chọn mức dài hơn`, "bad");
-  const until = new Date(Date.now() + ms).toISOString(), r = await seatLock("hold", d.showId, d.seats.slice(), d.id, ms);
-  if (!r) return toast("Chưa đổi được thời gian giữ ghế – thử lại", "bad");
-  if (!r.ok) return toast(`Ghế ${r.taken} không còn giữ được – quay lại chọn ghế khác`, "bad");
-  d.until = until; d.holdMin = min; d.seats.forEach(sid => { (S.seats[d.showId] ||= {})[sid] = { st: "held", by: d.id, until }; }); save(); render();
-  toast(`Giữ ghế ${d.seats.join(", ")} trong ${min} phút`);
-}
+/* Thời gian giữ ghế do quản lý đặt (Vận hành → Cơ sở & phòng): mặc định toàn chuỗi 5 phút, mỗi rạp sửa riêng được (1–15 phút).
+   Khách không tự chọn – hạn giữ tính từ ghế đầu tiên khách bấm, ghế chọn thêm giữ chung hạn đó. */
+const HOLD_MAX_MIN = 15, HOLD_KEY = "cinevin-hold-v1";
+const HOLD_CFG = (() => { try { const o = JSON.parse(localStorage.getItem(HOLD_KEY)); if (o && typeof o === "object") return { chain: o.chain || 5, byCinema: o.byCinema || {} }; } catch (e) {} return { chain: 5, byCinema: {} }; })();
+const holdSave = () => { try { localStorage.setItem(HOLD_KEY, JSON.stringify(HOLD_CFG)); } catch (e) {} };
+window.addEventListener("storage", e => { if (e.key === HOLD_KEY && e.newValue) try { Object.assign(HOLD_CFG, JSON.parse(e.newValue)); } catch (x) {} });   // tab quản lý sửa → tab khách nhận ngay
+const holdMinCinema = cid => HOLD_CFG.byCinema[cid] || HOLD_CFG.chain || 5;
+const holdMinFor = showId => { const sh = show(showId); return holdMinCinema(sh ? cinemaOf(sh).id : null); };
 /** Quầy POS nhả ghế đang giữ (mã giữ "POS-" + máy) */
 async function posRelease(showId, seats) {
   if (!showId || !seats.length) return; const hold = "POS-" + Remote.DEVICE;
@@ -448,8 +473,8 @@ async function draftHold() {
   if (d.until && new Date(d.until) > new Date()) return true;
   if (DRAFT_HOLDING) return false; DRAFT_HOLDING = true;
   try {
-    let until = new Date(Date.now() + S.params.holdMin * 60000).toISOString(), bad = null, taken = false, n = 0;
-    const rl = await seatLock("hold", d.showId, d.seats.slice(), d.id, S.params.holdMin * 60000);
+    const holdMs = holdMinFor(d.showId) * 60000; let until = new Date(Date.now() + holdMs).toISOString(), bad = null, taken = false, n = 0;
+    const rl = await seatLock("hold", d.showId, d.seats.slice(), d.id, holdMs);
     if (rl) { if (rl.ok) { n = d.seats.length; }   // hạn tính theo đồng hồ máy khách (đồng hồ máy chủ có thể lệch vài giây)
       else { bad = rl.taken; taken = true; } }   // Redis lock: cả đơn hoặc không ghế nào
     else for (const sid of d.seats.slice()) { const ok = await call("hold_seat", { p_show: d.showId, p_seat: sid, p_hold: d.id, p_until: until }); if (!ok) { bad = sid; taken = ok === false; break; } n++; }
@@ -458,13 +483,13 @@ async function draftHold() {
       if (S.draft === d && taken) { const grp = seatGroups(room(show(d.showId).roomId)).get(bad) || [bad]; d.seats = d.seats.filter(s => !grp.includes(s)); d.assign = null; save(); toast(`Ghế ${grp.join(", ")} vừa có người khác giữ – chọn ghế khác`, "bad"); }
       return false;
     }
-    d.until = until; d.holdStart = Date.now(); d.holdMin = S.params.holdMin; d.seats.forEach(sid => { (S.seats[d.showId] ||= {})[sid] = { st: "held", by: d.id, until }; }); save(); return true;
+    d.until = until; d.holdStart = Date.now(); d.holdFrom ||= Date.now(); d.holdMin = holdMinFor(d.showId); d.seats.forEach(sid => { (S.seats[d.showId] ||= {})[sid] = { st: "held", by: d.id, until }; }); save(); return true;
   } finally { DRAFT_HOLDING = false; }
 }
 /** Nhả các ghế đơn nháp đang giữ trên máy chủ nhưng vẫn nhớ lựa chọn (khách quay lại sơ đồ để đổi ghế) */
 function draftUnhold() {
   const d = S.draft; if (!d || !d.until) return;
-  if (d.soft && SEAT_LOCK && ON()) { d.until = null; return; }   // khoá từ lúc bấm ghế: quay lại sơ đồ vẫn giữ ghế, chỉ tắt đồng hồ thanh toán
+  if (d.soft && SEAT_LOCK && ON()) return;   // khoá từ lúc bấm ghế: quay lại sơ đồ vẫn giữ ghế, đồng hồ chạy tiếp
   draftRelease({ showId: d.showId, seats: d.seats.slice(), id: d.id });
   d.seats.forEach(sid => { const s = S.seats[d.showId]?.[sid]; if (s && s.st === "held" && s.by === d.id) delete S.seats[d.showId][sid]; });
   d.until = null;

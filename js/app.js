@@ -4,7 +4,7 @@
 const ROUTES = {
   home: { roles: ["khach"], view: () => vHome() }, chitiet: { roles: ["khach"], view: () => vChiTiet() },
   lich: { roles: ["khach"], view: () => vLich() }, ghe: { roles: ["khach"], view: () => vGhe() }, thanhtoan: { roles: ["khach"], view: () => vThanhToan() },
-  ve: { roles: ["khach"], view: () => vVe() }, doan: { roles: ["khach"], view: () => vDoan() }, taikhoan: { roles: ["khach"], view: () => vTaiKhoan() }, tracuu: { roles: ["khach"], view: () => vTraCuu() },
+  ve: { roles: ["khach"], view: () => vVe() }, doan: { roles: ["khach"], view: () => { history.replaceState(null, "", "#/lich"); return vLich(); } }   /* trang Vé đoàn đã bỏ – quá 8 ghế ở sơ đồ ghế sẽ hỏi chuyển thành vé đoàn */, taikhoan: { roles: ["khach"], view: () => vTaiKhoan() }, tracuu: { roles: ["khach"], view: () => vTraCuu() },
   tongquan: { roles: ["quanly"], view: () => vTongQuan() }, gon: { roles: ["quanly"], view: () => vGon() }, suat: { roles: ["quanly"], view: () => vSuat() }, soat: { roles: ["nhanvien", "quanly"], view: () => vSoat() },
   quay: { roles: ["nhanvien", "quanly"], view: () => vQuay() }, kiemthu: { roles: ["quanly"], view: () => vKiemThu() }, quyen: { roles: ["quanly"], view: () => vQuyen() },
   coso: { roles: ["quanly", "kythuat"], view: () => vCoSo() }, phong: { roles: ["quanly", "kythuat"], view: () => vPhongThietKe() }, phim: { roles: ["quanly"], view: () => vPhim() }, baocao: { roles: ["quanly"], view: () => vBaoCao() },
@@ -121,14 +121,14 @@ function stripDrag(box) {
   box.addEventListener("click", e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
 }
 /* Ngồi xuống ghế đang đứng cạnh (đi lại trong rạp): ghế trống → giữ ghế rồi về góc nhìn từ ghế; đã chọn → chỉ ngồi */
-function seatSit(sid) {
+async function seatSit(sid) {
   const d = S.draft; if (!d) return; const sh = show(d.showId), r = room(sh.roomId), groups = seatGroups(r);
   const mine = myTickets().some(t => t.showId === sh.id && t.seat === sid && t.status !== "refunded"), s = seatState(sh.id, sid);
   if (mine || (s && s.st === "sold") || (s && s.st === "held" && s.by !== d.id) || !seatType(seatKind(r, sid)).sellable) return toast(mine ? "Ghế của bạn (đã có vé)" : "Ghế này đã có người");
   const after = () => { S.view.seat3dMode = "seat"; S.view.seat3dFocus = sid; render(); toast(`Đã ngồi vào ${sid} · E để đứng dậy`); };
   if (d.seats.includes(sid)) { d.seats.splice(d.seats.indexOf(sid), 1); d.seats.push(sid); save(); return after(); }   // đưa ghế vừa ngồi lên làm ghế đang xem
-  if (d.seats.length >= S.params.maxTickets) return toast(`Đã đủ ${S.params.maxTickets} vé mỗi đơn – bỏ bớt ghế trước`);
-  const g = groups.get(sid); A["toggle-seat"]({ dataset: { seat: sid, group: g && g.length > 1 ? g.join(",") : undefined } }); setTimeout(after, 50);
+  const g = groups.get(sid);
+  if (!(await groupOk(d, g && g.length > 1 ? g.length : 1))) return; A["toggle-seat"]({ dataset: { seat: sid, group: g && g.length > 1 ? g.join(",") : undefined } }); setTimeout(after, 50);
 }
 /* Joystick cảm ứng ở màn rạp (điện thoại): kéo núm trong vòng tròn → vector tiến/lùi, trái/phải */
 function bindJoystick() {
@@ -629,14 +629,14 @@ const A = {
     releaseDraft(); S.draft = { id: rid("D"), showId: el.dataset.show, seats: [], until: null }; save(); go("ghe"); },
   // ghế nhóm (đôi, ghế 3, sofa…): một nút = cả nhóm ghế → chọn / bỏ tất cả thành viên, đơn có đủ n ghế.
   // Bấm ghế CHỈ ghi vào đơn nháp trên máy – chưa giữ ghế trên máy chủ; ghế được giữ khi sang bước thanh toán (draftHold ở data.js)
-  "toggle-seat"(el) { const d = S.draft, list = el.dataset.group ? el.dataset.group.split(",") : [el.dataset.seat];
+  async "toggle-seat"(el) { const d = S.draft, list = el.dataset.group ? el.dataset.group.split(",") : [el.dataset.seat];
     if (!d || !show(d.showId)) return go("lich");   // đơn đã bị huỷ (hết hạn / huỷ ở tab khác) trong lúc sơ đồ còn hiển thị
     if (list.some(sid => SEAT_PENDING.has(sid))) return;   // ghế đang rung chờ Redis trả lời
     if (SEAT_LOCK && ON()) return seatPick(d, list);   // khoá Redis ngay lúc bấm ghế
     draftUnhold();   // còn giữ từ bước thanh toán (bấm lùi) → nhả, quay về trạng thái đang chọn
-    if (list.some(sid => d.seats.includes(sid))) d.seats = d.seats.filter(sid => !list.includes(sid));
+    if (list.some(sid => d.seats.includes(sid))) { d.seats = d.seats.filter(sid => !list.includes(sid)); if (d.seats.length <= S.params.maxTickets) d.group = false; }
     else {
-      if (d.seats.length + list.length > S.params.maxTickets) return toast(`Tối đa ${S.params.maxTickets} vé mỗi đơn`); if (list.some(sid => seatState(d.showId, sid))) return toast("Ghế vừa có người giữ");
+      if (!(await groupOk(d, list.length)) || S.draft !== d) return; if (list.some(sid => seatState(d.showId, sid))) return toast("Ghế vừa có người giữ");
       d.seats.push(...list);
       if (list.length > 1) toast(`${seatType(seatKind(room(show(d.showId).roomId), list[0])).name}: đã chọn ${list.length} ghế ${list.join(", ")}`);
     }
@@ -678,6 +678,7 @@ const A = {
   /* quản trị chuỗi: cơ sở, phòng, phim, suất */
   "cinema-new"() { cinemaSheet(null); },
   "cinema-edit"(el) { cinemaSheet(cinema(el.dataset.id)); },
+  "hold-edit"(el) { holdSheet(el.dataset.id); },
   "room-new"(el) { rdOpen(el.dataset.cinema, null); go("phong"); },
   "room-edit"(el) { const r = room(el.dataset.id); rdOpen(r.cinemaId, r); go("phong"); },
   // trình thiết kế phòng (js/views-room.js)
@@ -740,7 +741,6 @@ const A = {
   "cinema-pick"() { const sheet = openSheet(cinemaSheetHtml(curCinema().city), { label: "Chọn rạp", wide: true }); CINEMA_SHEET = sheet;
     sheet.el.onclick = e => { const b = e.target.closest("[data-act]"); if (!b) return; if (b.dataset.act === "cinema-city") sheet.set(cinemaSheetHtml(b.dataset.v)); else if (b.dataset.act === "cinema-set") A["cinema-set"](b); else if (e.target.closest('[data-m="close"]')) sheet.close(); }; },
   "cinema-set"(el) { setCurCinema(el.dataset.v); if (CINEMA_SHEET) { CINEMA_SHEET.close(); CINEMA_SHEET = null; } S.view.lichMode = "rap"; save(); render(); toast(`Đang xem lịch ${cinema(el.dataset.v).name}`); },
-  "hold-min"(el) { holdFor(+el.dataset.v); },
   "lich-mode"(el) { S.view.lichMode = el.dataset.v; save(); render(); },
   "mv-st"(el) { S.view.mvSt = el.dataset.v; save(); render(); },
   "lich-film"(el) { S.view.lichFilm = el.dataset.v; save(); render(); },
@@ -785,8 +785,8 @@ const A = {
   "seat3d-view"() { S.view.seat3dView = S.view.seat3dView === "third" ? "first" : "third"; seat3dSync(); },
   "seat-sit"() { const n = Seat3D.near; if (n) seatSit(n.id); },
   // gợi ý ghế đẹp: ghế trống có góc nhìn tốt nhất (giữa phòng, chính diện), cả nhóm ghế đôi phải trống
-  "seat-best"() { const d = S.draft; if (!d) return; const sh = show(d.showId), r = room(sh.roomId), groups = seatGroups(r);
-    if (d.seats.length >= S.params.maxTickets) return toast(`Đã đủ ${S.params.maxTickets} vé mỗi đơn`);
+  async "seat-best"() { const d = S.draft; if (!d) return; const sh = show(d.showId), r = room(sh.roomId), groups = seatGroups(r);
+    if (d.seats.length >= GROUP_MAX) return toast(`Vé đoàn tối đa ${GROUP_MAX} ghế mỗi đơn`);
     const free = sid => !seatState(sh.id, sid) && seatType(seatKind(r, sid)).sellable && !d.seats.includes(sid) && !myTickets().some(t => t.showId === sh.id && t.seat === sid && t.status !== "refunded");
     const prio = Seat3D.PRIO[S.view.seatPriority] ? S.view.seatPriority : "balanced", sid = Seat3D.best(r, free, groups, prio); if (!sid) return toast("Hết ghế trống");
     const g = groups.get(sid), q = Seat3D.rate(r, sid, prio); A["toggle-seat"]({ dataset: { seat: sid, group: g && g.length > 1 ? g.join(",") : undefined } }); toast(`Ghế tốt nhất: ${sid} · ${q.text} · ${q.score100}/100`); },
@@ -813,13 +813,19 @@ const A = {
     const args = { p_show: d.showId, p_hold: d.id, p_tickets: tks.map(t => ({ code: t.code, order_id: t.orderId, device_id: Remote.DEVICE, seat: t.seat, viewer_name: t.viewerName, viewer_user: t.viewerUser, aud: t.aud, verified: t.verified, need_doc: t.needDoc, reason: t.reason, price: t.price, channel: t.channel })) };
     if (Remote.v5) { args.p_voucher = d.voucher ? d.voucher.code : null; args.p_points = d.points || 0; }
     let ok;
-    if (ON()) { try { ok = await rpcAuth("sell_order", args); } catch (e) { el.disabled = false; if (/companion_/.test(e.message)) return toast(Auth.message(e), "bad"); if (/hold_expired/.test(e.message)) { releaseDraft("Ghế đã hết hạn giữ"); save(); return go("lich"); } return toast(Auth.message(e), "bad"); } }
+    const method = ["momo", "card", "vietqr"].includes(S.view.payMethod) ? S.view.payMethod : "momo";
+    if (ON() && method === "vietqr" && d.total > 0) {   // chuyển khoản thật: máy chủ chỉ bán vé khi payOS báo đã nhận đủ tiền
+      ok = await payVietQR(d, args); el.disabled = false;
+      if (ok === "cancel") return;
+      if (ok && ok.fail) { releaseDraft(ok.fail); save(); return go("lich"); }
+    }
+    else if (ON()) { try { ok = await rpcAuth("sell_order", args); } catch (e) { el.disabled = false; if (/companion_/.test(e.message)) return toast(Auth.message(e), "bad"); if (/hold_expired/.test(e.message)) { releaseDraft("Ghế đã hết hạn giữ"); save(); return go("lich"); } return toast(Auth.message(e), "bad"); } }
     else ok = true;
     if (!ok) { releaseDraft(); save(); return go("lich"); }
     // realtime có thể đã chèn vé (chưa có viewer_user – máy chủ gắn bạn đi cùng ở bước sau) → giữ thông tin bạn đi cùng đã biết
     tks.forEach(t => { S.seats[d.showId][t.seat] = { st: "sold" }; const ex = S.tickets.find(x => x.code === t.code); ex ? Object.assign(ex, { ownerUser: t.ownerUser, viewerUser: ex.viewerUser || t.viewerUser }) : S.tickets.push(t); });
     if (ok && typeof ok === "object" && ok.points != null) { pts = ok.points_earned; S.user.points = ok.points; Auth.setPoints(ok.points); } else S.user.points += pts;
-    log("pay", `Thanh toán đơn ${d.id}: ${vnd(ok && ok.paid != null ? ok.paid : d.total)} (${S.view.payMethod || "momo"})`);
+    log("pay", `Thanh toán đơn ${d.id}: ${vnd(ok && ok.paid != null ? ok.paid : d.total)} (${method === "vietqr" ? "VietQR payOS" : method})`);
     const mailed = ok && typeof ok === "object" && ok.mailed_to;
     S.draft = null; S.view.tk = tks[0].code; S.view.vouchers = null; save(); go("ve"); toast(`Đặt vé thành công · ${ok && ok.discount > 0 ? "giảm " + vnd(ok.discount) + " · " : ""}${mailed ? "đang gửi vé về " + mailed : "cộng " + pts + " điểm"}`);
     if (mailed) mailSend(d.id); },
@@ -1120,6 +1126,21 @@ async function adminCall(name, args, local) {
   if (Remote.v8 && Auth.token) { await Remote.rpc(name, { p_token: Auth.token, ...args }); await Remote.reloadCatalog(); }
   else if (ON()) throw new Error("need_008");
   else local();
+}
+/** Thời gian giữ ghế: id "*" = mặc định toàn chuỗi (quản lý chuỗi), id rạp = riêng rạp đó */
+function holdSheet(id) {
+  const chain = id === "*", c = chain ? null : cinema(id), own = !chain && HOLD_CFG.byCinema[id], cur = chain ? HOLD_CFG.chain : holdMinCinema(id);
+  const html = `${sheetHead(chain ? "Giữ ghế · mặc định toàn chuỗi" : `Giữ ghế · ${esc(c.name)}`, chain ? "Áp cho mọi rạp chưa đặt riêng." : own ? "Rạp này đang dùng thời gian riêng." : `Đang theo mặc định chuỗi (${HOLD_CFG.chain} phút).`)}
+    ${field("Giữ ghế cho khách trong", `<span class="flex items-center gap-2"><span class="w-24">${input("hold-min-cfg", cur, `type="number" inputmode="numeric" min="1" max="${HOLD_MAX_MIN}" step="1"`)}</span><span class="text-sm text-muted">phút</span></span>`, `Từ 1 đến ${HOLD_MAX_MIN} phút, tính từ ghế đầu tiên khách bấm. Hết giờ chưa thanh toán thì ghế tự nhả.`)}
+    <div class="flex flex-wrap items-center gap-2"><button type="button" class="${B.primary} min-h-11 md:min-h-10" data-act="save">${ic("save")}Lưu</button>${own ? `<button type="button" class="${B.ghost} ml-auto" data-act="reset">Dùng mặc định chuỗi (${HOLD_CFG.chain} phút)</button>` : ""}</div>`;
+  adminSheet(html, {
+    save(b, sh) {
+      const m = Number(v("hold-min-cfg"));
+      if (!Number.isInteger(m) || m < 1 || m > HOLD_MAX_MIN) return toast(`Nhập số phút từ 1 đến ${HOLD_MAX_MIN}`, "bad");
+      if (chain) HOLD_CFG.chain = m; else HOLD_CFG.byCinema[id] = m;
+      holdSave(); log("admin", `Giữ ghế ${chain ? "mặc định chuỗi" : c.name}: ${m} phút`); sh.close(); render(); toast(`Đã lưu: giữ ghế ${m} phút${chain ? " cho toàn chuỗi" : " ở " + c.name}`); },
+    reset(b, sh) { delete HOLD_CFG.byCinema[id]; holdSave(); log("admin", `${c.name}: giữ ghế theo mặc định chuỗi`); sh.close(); render(); toast(`${c.name} dùng lại mặc định ${HOLD_CFG.chain} phút`); },
+  }, { label: "Thời gian giữ ghế" });
 }
 function cinemaSheet(c) {
   const isNew = !c; c = c || { id: "", name: "CineVin ", city: "", district: "", address: "", hotline: "1900 6017", tier: "B", active: true };
@@ -1583,6 +1604,46 @@ document.addEventListener("submit", async e => {
   guestReset(); bindProfile(); save(); render(); toast(`Email đã xác nhận · chào ${Auth.user.name} – bấm Thanh toán`);
 });
 /* Gửi mail vé đang chờ qua Edge Function send-mail (Gmail SMTP); kết quả báo bằng toast, trạng thái xem ở "Xem email" */
+/* ---------- VietQR thật qua payOS (Edge Function payos) ---------- */
+const BANK_BIN = { "970422": "MB Bank", "970436": "Vietcombank", "970407": "Techcombank", "970418": "BIDV", "970415": "VietinBank", "970416": "ACB", "970432": "VPBank", "970423": "TPBank", "970403": "Sacombank", "970405": "Agribank", "970448": "OCB", "970441": "VIB", "970443": "SHB", "970426": "MSB", "970437": "HDBank" };
+const PAY_ERR = { hold_expired: "Ghế sắp hết hạn giữ – gõ thêm phút giữ ghế rồi thử lại", amount_mismatch: "Số tiền không khớp giá vé", not_deployed: "Máy chủ chưa bật VietQR (Edge Function payos)", payos_not_configured: "Máy chủ chưa có khoá payOS", bad_request: "Đơn không hợp lệ cho VietQR (tối thiểu 2.000 đ)" };
+/** Mở hộp mã VietQR, hỏi máy chủ mỗi 3 s. Trả kết quả bán vé | "cancel" | { fail: lời báo } */
+async function payVietQR(d, args) {
+  const rpc = Remote.v4 ? "sell_order_u" : "sell_order", a = Remote.v4 ? { p_token: Auth.token, ...args } : args, base = baseUrl();
+  let r;
+  try { r = await Remote.payos({ action: "create", hold: d.id, show: d.showId, amount: d.total, rpc, args: a, return_url: base + "#/ve", cancel_url: base + "#/thanhtoan" }); }
+  catch (e) { toast(PAY_ERR[e.message] || "Không tạo được mã VietQR: " + e.message, "bad"); return "cancel"; }
+  const end = r.expiredAt * 1000, row = (k, v, cls = "") => `<div class="flex items-baseline justify-between gap-3 text-sm"><span class="text-muted">${k}</span><span class="text-right ${cls}">${v}</span></div>`;
+  return new Promise(resolve => {
+    let done = false, timer = 0, tick = 0;
+    const stop = () => { done = true; clearTimeout(timer); clearInterval(tick); };
+    const finish = v => { if (done) return; stop(); sh.close(); resolve(v); };
+    const sh = openSheet(`${sheetHead("Quét mã VietQR", `Mở app ngân hàng → Quét QR. Mã hết hạn sau <b class="tabular-nums text-foreground" data-pay-left>--:--</b>`)}
+      <div class="mx-auto rounded-xl bg-white p-3"><div class="qr-box size-56">${qrSvg(r.qr)}</div></div>
+      <div class="grid gap-1.5 rounded-xl border border-border p-3">
+        ${row("Ngân hàng", esc(BANK_BIN[r.bin] || r.bin))}${row("Số tài khoản", esc(r.accountNumber), "font-mono")}${row("Chủ tài khoản", esc(r.accountName))}
+        ${row("Số tiền", vnd(r.amount), "font-semibold tabular-nums")}${row("Nội dung", esc(r.description), "font-mono")}
+      </div>
+      <p class="flex items-center justify-center gap-2 text-sm text-muted" role="status">${ic("loader-circle", "size-4 animate-spin")}Đang chờ tiền về – vé ra ngay khi ngân hàng báo.</p>
+      <div class="grid grid-cols-2 gap-2"><button type="button" class="${B.outline} min-h-11 md:min-h-10" data-m="close">Huỷ</button><a class="${B.ghost} min-h-11 md:min-h-10" href="${esc(r.checkoutUrl)}" target="_blank" rel="noopener">Mở trang payOS</a></div>`,
+      { label: "Thanh toán VietQR", onClose: () => { if (done) return; stop(); Remote.payos({ action: "cancel", orderCode: r.orderCode }).catch(() => {}); resolve("cancel"); } });
+    sh.el.onclick = e => { if (e.target.closest('[data-m="close"]')) sh.close(); };
+    const left = () => { const ms = end - Date.now(), el = $("[data-pay-left]", sh.el); if (el) el.textContent = ms > 0 ? `${String(Math.floor(ms / 60000)).padStart(2, "0")}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}` : "00:00"; return ms; };
+    left(); tick = setInterval(() => { if (left() <= 0) { clearInterval(tick); poll(true); } }, 1000);
+    async function poll(last) {
+      if (done) return;
+      try {
+        const s = await Remote.payos({ action: "status", orderCode: r.orderCode });
+        if (s.state === "sold") return finish(s.result || true);
+        if (s.state === "paid_unsold") return finish({ fail: `Đã nhận ${vnd(s.amount)} nhưng ghế đã hết hạn giữ – mang mã đơn ${d.id} ra quầy để hoàn tiền` });
+        if (s.state === "expired" || s.state === "cancelled" || last) return finish({ fail: "Mã VietQR đã hết hạn – ghế đã được nhả" });
+      } catch (e) { if (last) return finish({ fail: "Mã VietQR đã hết hạn – ghế đã được nhả" }); }
+      clearTimeout(timer); timer = setTimeout(poll, 3000);
+    }
+    timer = setTimeout(poll, 3000);
+  });
+}
+
 async function mailSend(ref, loud = false) {
   if (!Remote.v21 || !Auth.token) return;
   try { const r = await Remote.sendMail(Auth.token, ref); const s = (r && r.sent) || [];
@@ -1614,7 +1675,8 @@ document.addEventListener("input", e => {
 // màn cảm ứng (điện thoại, máy tính bảng – kể cả xoay ngang) → lớp html.touch: joystick / nút chạm hiện, gợi ý phím ẩn
 { const mq = matchMedia("(pointer: coarse)"), setTouch = () => document.documentElement.classList.toggle("touch", mq.matches || (navigator.maxTouchPoints > 0 && !matchMedia("(pointer: fine)").matches)); setTouch(); mq.addEventListener && mq.addEventListener("change", setTouch); }
 document.addEventListener("keydown", e => { if (e.key !== "Escape" || document.fullscreenElement) return; if (S.view.theatre && S.view.theatrePay) { S.view.theatrePay = false; render(); return; } if (S.view.theatre) A["exit-theatre"](); else if (typeof RD !== "undefined" && RD.theatre) A["rd-theatre-exit"](); });
-document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "gate-code") { e.preventDefault(); gateProcess(e.target.value, "gõ tay"); } if (e.key === "Escape") document.body.removeAttribute("data-menu-open"); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.id === "gate-code") { e.preventDefault(); gateProcess(e.target.value, "gõ tay"); } if (e.key === "Escape") document.body.removeAttribute("data-menu-open"); });
 // đồng hồ watermark QR + đếm ngược đổi mã
 setInterval(() => {
   const now = Date.now();
